@@ -64,13 +64,15 @@ pub fn get_browse_ids() -> &'static BrowseIds {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::{Result, anyhow, ensure};
+
+    use qobuz_api::api::content::records::{Album, Artist, Playlist, Track};
+
     use crate::{
         acquisition::query::{get_album_by_query, get_artist_by_query},
         browse::get_browse_ids,
-        create_authenticated_service, init_logging, test_support_imports,
+        create_authenticated_service, init_logging,
     };
-
-    test_support_imports!();
 
     #[test]
     fn init() {
@@ -88,8 +90,6 @@ mod tests {
             .as_deref()
             .ok_or_else(|| anyhow!("album missing ID"))?;
 
-        info!(album_id, "Browsing album");
-
         let album: Album = service.get_album(album_id, None)?;
 
         ensure!(
@@ -98,11 +98,6 @@ mod tests {
         );
         ensure!(album.id.is_some(), "get_album should return an ID");
 
-        info!(
-            title = album.title.as_deref().unwrap_or("?"),
-            tracks_count = ?album.tracks_count,
-            "Got album"
-        );
         Ok(())
     }
 
@@ -127,12 +122,6 @@ mod tests {
             "album should have at least one track ID"
         );
 
-        info!(
-            title = album.title.as_deref().unwrap_or("?"),
-            count = track_ids.len(),
-            preview = ?track_ids.iter().take(5).collect::<Vec<_>>(),
-            "Got album track IDs"
-        );
         Ok(())
     }
 
@@ -144,8 +133,6 @@ mod tests {
         let artist = get_artist_by_query(&service, &ids.artist, None)?;
         let artist_id = artist.id.ok_or_else(|| anyhow!("artist missing ID"))?;
 
-        info!(artist_id, "Browsing artist");
-
         let artist: Artist = service.get_artist(artist_id, None)?;
 
         ensure!(
@@ -153,11 +140,6 @@ mod tests {
             "get_artist should return a name, got: {artist:?}"
         );
 
-        info!(
-            name = artist.name.as_deref().unwrap_or("?"),
-            albums_count = ?artist.albums_count,
-            "Got artist"
-        );
         Ok(())
     }
 
@@ -177,8 +159,6 @@ mod tests {
 
         let track_id = first.id.ok_or_else(|| anyhow!("track missing ID"))?;
 
-        info!(track_id, "Browsing track");
-
         let track: Track = service.get_track(track_id)?;
 
         ensure!(
@@ -187,16 +167,6 @@ mod tests {
         );
         ensure!(track.duration.is_some(), "get_track should return duration");
 
-        info!(
-            title = track.title.as_deref().unwrap_or("?"),
-            duration = ?track.duration,
-            album = track
-                .album
-                .as_ref()
-                .and_then(|a| a.title.as_deref())
-                .unwrap_or("?"),
-            "Got track"
-        );
         Ok(())
     }
 
@@ -227,21 +197,6 @@ mod tests {
             "track should have performer metadata"
         );
 
-        let album_title = track
-            .album
-            .as_ref()
-            .and_then(|a| a.title.as_deref())
-            .unwrap_or("?");
-        let performer = track
-            .performer
-            .as_ref()
-            .and_then(|p| p.name.as_deref())
-            .unwrap_or("?");
-
-        info!(
-            title = track.title.as_deref().unwrap_or("?"),
-            performer, album_title, "Got track metadata"
-        );
         Ok(())
     }
 
@@ -265,8 +220,6 @@ mod tests {
             .as_deref()
             .ok_or_else(|| anyhow!("playlist missing ID"))?;
 
-        info!(playlist_id, "Browsing playlist");
-
         let playlist: Playlist = service.get_playlist(playlist_id, None)?;
 
         ensure!(
@@ -274,11 +227,6 @@ mod tests {
             "get_playlist should return a name, got: {playlist:?}"
         );
 
-        info!(
-            name = playlist.name.as_deref().unwrap_or("?"),
-            tracks_count = ?playlist.tracks_count,
-            "Got playlist"
-        );
         Ok(())
     }
 
@@ -301,8 +249,6 @@ mod tests {
 
         let artist_id = first.id.ok_or_else(|| anyhow!("artist missing ID"))?;
 
-        info!(artist_id, "Getting release list");
-
         let releases = service.get_release_list(artist_id, Some(5), None)?;
         let release_items = releases
             .items
@@ -317,15 +263,6 @@ mod tests {
             release_items.iter().any(|a| a.title.is_some()),
             "At least one release should have a title"
         );
-
-        info!(count = release_items.len(), "Got release list");
-        for (i, album) in release_items.iter().take(5).enumerate() {
-            info!(
-                index = i.saturating_add(1),
-                title = album.title.as_deref().unwrap_or("?"),
-                "Release list entry"
-            );
-        }
         Ok(())
     }
 

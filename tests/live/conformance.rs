@@ -14,10 +14,7 @@
 mod tests {
     use std::{fs::read_to_string, path::Path};
 
-    use {
-        anyhow::{Result, anyhow, ensure},
-        tracing::info,
-    };
+    use anyhow::{Result, anyhow, ensure};
 
     use qobuz_api::api::service_state::QobuzApiService;
 
@@ -164,10 +161,6 @@ mod tests {
         let mp3_report = Path::new("metadata_tests/mp3_report.md");
 
         if !flac_report.exists() || !mp3_report.exists() {
-            info!(
-                step = "verify_reports",
-                "Reports not found, run download and compare first"
-            );
             return Ok(());
         }
 
@@ -183,7 +176,6 @@ mod tests {
             "MP3 report should have correct header"
         );
 
-        info!(step = "verify_reports", "Reports verified successfully");
         Ok(())
     }
 }

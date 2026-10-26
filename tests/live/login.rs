@@ -70,10 +70,7 @@ fn create_service() -> Result<QobuzApiService> {
 
 #[cfg(test)]
 mod tests {
-    use {
-        anyhow::{Result, anyhow, bail, ensure},
-        tracing::info,
-    };
+    use anyhow::{Result, anyhow, bail, ensure};
 
     use qobuz_api::errors::QobuzApiError::{ApiErrorResponse, AuthenticationError};
 
@@ -99,8 +96,6 @@ mod tests {
         })?;
         ensure!(!token.is_empty(), "Auth token should not be empty");
 
-        info!(method = "email_password", "Email password login succeeded");
-
         Ok(())
     }
 
@@ -123,10 +118,6 @@ mod tests {
             "Wrong credentials should return ApiErrorResponse or AuthenticationError, got: {err:?}"
         );
 
-        info!(
-            method = "email_password",
-            "Wrong credentials correctly rejected"
-        );
         Ok(())
     }
 
@@ -151,7 +142,6 @@ mod tests {
         })?;
         ensure!(!stored_token.is_empty(), "Auth token should not be empty");
 
-        info!(method = "token", "Token login succeeded");
         Ok(())
     }
 
@@ -167,7 +157,6 @@ mod tests {
         })?;
         ensure!(!token.is_empty(), "Auth token should not be empty");
 
-        info!(method = "env", "Env authentication succeeded");
         Ok(())
     }
 
@@ -181,10 +170,6 @@ mod tests {
         let token = service.require_auth_token()?;
         ensure!(!token.is_empty(), "Auth token should not be empty");
 
-        info!(
-            method = "env",
-            "Service creation and env authentication succeeded"
-        );
         Ok(())
     }
 }

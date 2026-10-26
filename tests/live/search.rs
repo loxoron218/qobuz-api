@@ -340,7 +340,6 @@ mod tests {
                 .collect::<Vec<_>>()
         );
 
-        info!(query = %kw.catalog_query, "Catalog search completed");
         log_albums("Albums", &albums);
         log_artists("Artists", &artists);
         log_tracks("Tracks", &tracks);

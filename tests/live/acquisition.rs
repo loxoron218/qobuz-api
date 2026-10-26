@@ -24,9 +24,6 @@ use qobuz_api::api::content::quality::MP3_320;
 
 use crate::{env_var_or, load_env_file};
 
-/// Threshold in seconds for trial duration tests.
-pub const TRIAL_DURATION_THRESHOLD_SECS: f64 = 30.0;
-
 /// Download configuration for acquisition tests, initialized once from environment variables.
 static CONFIG: OnceLock<DownloadConfig> = OnceLock::new();
 
@@ -93,31 +90,45 @@ mod tests {
 
     use crate::{
         acquisition::{
-            TRIAL_DURATION_THRESHOLD_SECS, get_download_config,
+            get_download_config,
             query::{find_album_id, find_track_id},
             setup::{download_album, setup_album_download},
         },
         create_authenticated_service, init_logging,
     };
 
+    const TRIAL_DURATION_THRESHOLD_SECS: f64 = 30.0;
+
     #[test]
     fn init() {
         init_logging();
     }
 
-    #[test]
-    fn live_get_track_file_url_returns_valid_url() -> Result<()> {
+    fn find_track_file_url() -> Result<(i32, FileUrl)> {
         let config = get_download_config();
         let mut service = create_authenticated_service()?;
         let track_id = find_track_id(&service, &config.track_query)?;
+        let file_url = service.get_track_file_url(track_id, config.format_id)?;
+        Ok((track_id, file_url))
+    }
 
-        info!(
-            track_id,
-            format_id = config.format_id,
-            "Getting file URL for track"
-        );
+    fn log_clip_status(track_id: i32, duration: f64) {
+        if duration < TRIAL_DURATION_THRESHOLD_SECS {
+            info!(
+                track_id,
+                duration, "Trial clip detected, credentials may lack subscription"
+            );
+        } else {
+            info!(
+                track_id,
+                duration, "Full content returned, subscription credentials valid"
+            );
+        }
+    }
 
-        let file_url: FileUrl = service.get_track_file_url(track_id, config.format_id)?;
+    #[test]
+    fn live_get_track_file_url_returns_valid_url() -> Result<()> {
+        let file_url = find_track_file_url()?.1;
 
         ensure!(
             file_url.url.is_some(),
@@ -133,13 +144,6 @@ mod tests {
             "file URL should start with http, got: {url}"
         );
 
-        info!(
-            track_id,
-            url_preview = url.chars().take(80).collect::<String>(),
-            duration = ?file_url.duration,
-            format_id = ?file_url.format_id,
-            "Got file URL"
-        );
         Ok(())
     }
 
@@ -149,12 +153,6 @@ mod tests {
         let mut service = create_authenticated_service()?;
         let track_id = find_track_id(&service, &config.track_query)?;
         let temp_dir = TempDir::new()?;
-
-        info!(
-            track_id,
-            path = %temp_dir.path().display(),
-            "Downloading track"
-        );
 
         let path = service.download_track(track_id, config.format_id, temp_dir.path(), None)?;
 
@@ -175,38 +173,17 @@ mod tests {
             "file extension should be '{expected_ext}', got '{ext}'"
         );
 
-        info!(
-            path = %path.display(),
-            bytes = metadata.len(),
-            ext,
-            "Downloaded track"
-        );
         Ok(())
     }
 
     #[test]
     fn live_download_track_detects_trial_clip() -> Result<()> {
-        let config = get_download_config();
-        let mut service = create_authenticated_service()?;
-        let track_id = find_track_id(&service, &config.track_query)?;
-
-        let file_url: FileUrl = service.get_track_file_url(track_id, config.format_id)?;
+        let (track_id, file_url) = find_track_file_url()?;
 
         let duration = file_url
             .duration
             .ok_or_else(|| anyhow!("file URL response missing duration"))?;
-
-        if duration < TRIAL_DURATION_THRESHOLD_SECS {
-            info!(
-                track_id,
-                duration, "Trial clip detected, credentials may lack subscription"
-            );
-        } else {
-            info!(
-                track_id,
-                duration, "Full content returned, subscription credentials valid"
-            );
-        }
+        log_clip_status(track_id, duration);
 
         ensure!(
             file_url.url.is_some(),
@@ -221,8 +198,6 @@ mod tests {
         let track_id = find_track_id(&service, &get_download_config().track_query)?;
         let temp_dir = TempDir::new()?;
 
-        info!(track_id, format = "mp3_320", "Downloading track");
-
         let path = service.download_track(track_id, MP3_320, temp_dir.path(), None)?;
 
         ensure!(path.exists(), "MP3 file should exist");
@@ -233,11 +208,6 @@ mod tests {
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         ensure!(ext == "mp3", "extension should be mp3, got '{ext}'");
 
-        info!(
-            bytes = metadata.len(),
-            format = "mp3_320",
-            "MP3 download complete"
-        );
         Ok(())
     }
 
@@ -247,12 +217,6 @@ mod tests {
         let mut service = create_authenticated_service()?;
         let album_id = find_album_id(&service, &config.album_query)?;
         let temp_dir = TempDir::new()?;
-
-        info!(
-            album_id,
-            path = %temp_dir.path().display(),
-            "Downloading album"
-        );
 
         let paths =
             service.download_album(&album_id, config.format_id, temp_dir.path(), None, Some(2))?;
@@ -272,16 +236,6 @@ mod tests {
             );
         }
 
-        info!(count = paths.len(), "Album download complete");
-        for (i, path) in paths.iter().enumerate() {
-            let size = metadata(path).map_or(0, |m| m.len());
-            info!(
-                index = i.saturating_add(1),
-                path = %path.display(),
-                bytes = size,
-                "Album track saved"
-            );
-        }
         Ok(())
     }
 
@@ -313,7 +267,6 @@ mod tests {
             "directory structure should be <temp_dir>/<artist>/<album>/"
         );
 
-        info!(path = %parent.display(), "Directory structure confirmed");
         Ok(())
     }
 
