@@ -89,7 +89,7 @@ pub mod database;
 ```bash
 cargo collate # project hygiene checks (must pass before committing)
 cargo clippy --fix --allow-dirty --all-targets --all-features && cargo fmt
-cargo test    # all tests must pass before committing
+cargo nextest run # all tests must pass before committing (install: cargo install cargo-nextest)
 cargo bench   # benchmarks
 ```
 

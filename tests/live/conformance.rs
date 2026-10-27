@@ -8,7 +8,7 @@
 //!
 //! Setup: copy `.env.example` to `.env` and fill in your Qobuz credentials, then:
 //!
-//! Run with `cargo test --test live --features live-tests`.
+//! Run with `cargo nextest run --profile heavy --test live --features live-tests`.
 
 #[cfg(test)]
 mod tests {

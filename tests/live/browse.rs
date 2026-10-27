@@ -8,9 +8,10 @@
 //!
 //! Setup: copy `.env.example` to `.env` and fill in your credentials, then:
 //!
-//! Run with `cargo test --test live --features live-tests`.
+//! Run with `cargo nextest run --profile heavy --test live --features live-tests`.
 //!
-//! In CI without credentials, run `cargo test` to run only unit tests and the mock integration.
+//! In CI without credentials, run `cargo nextest run` to run only unit tests and the mock
+//! integration.
 
 use std::sync::OnceLock;
 

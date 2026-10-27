@@ -1,6 +1,6 @@
 //! Live integration tests against the real Qobuz API.
 //!
-//! Run with `cargo test --test live --features live-tests`.
+//! Run with `cargo nextest run --profile heavy --test live --features live-tests`.
 //!
 //! Shared setup for the live test modules lives in this parent index.
 

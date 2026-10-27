@@ -165,13 +165,13 @@ service.delete_user_favorites(&[40128300], "track")?;
 
 ```bash
 # Unit tests (no network)
-cargo test
+cargo nextest run
 
 # Integration tests with mock HTTP server
-cargo test --test integration
+cargo nextest run --test integration
 
 # Live integration tests (requires valid .env credentials)
-cargo test --features live-tests
+cargo nextest run --profile heavy --features live-tests
 
 # Benchmarks
 cargo bench
