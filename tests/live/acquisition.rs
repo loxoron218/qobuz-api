@@ -100,11 +100,6 @@ mod tests {
 
     const TRIAL_DURATION_THRESHOLD_SECS: f64 = 30.0;
 
-    #[test]
-    fn init() {
-        init_logging();
-    }
-
     fn find_track_file_url() -> Result<(i32, FileUrl)> {
         let config = get_download_config();
         let mut service = create_authenticated_service()?;
@@ -125,6 +120,11 @@ mod tests {
                 duration, "Full content returned, subscription credentials valid"
             );
         }
+    }
+
+    #[test]
+    fn init() {
+        init_logging();
     }
 
     #[test]

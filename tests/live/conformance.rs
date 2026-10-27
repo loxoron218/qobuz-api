@@ -59,11 +59,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn init() {
-        init_logging();
-    }
-
     fn process_format(
         service: &mut QobuzApiService,
         track: &TestTrack,
@@ -128,6 +123,11 @@ mod tests {
         }
 
         Ok(summary)
+    }
+
+    #[test]
+    fn init() {
+        init_logging();
     }
 
     #[test]

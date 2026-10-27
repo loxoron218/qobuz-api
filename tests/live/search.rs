@@ -21,11 +21,6 @@ mod tests {
 
     test_support_imports!();
 
-    #[test]
-    fn init() {
-        init_logging();
-    }
-
     fn log_albums(label: &str, items: &[Box<Album>]) {
         info!(label, count = items.len(), "Search completed");
         for (i, a) in items.iter().take(5).enumerate() {
@@ -148,6 +143,11 @@ mod tests {
         );
 
         Ok(())
+    }
+
+    #[test]
+    fn init() {
+        init_logging();
     }
 
     #[test]
