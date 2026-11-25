@@ -50,8 +50,7 @@ where
         let has_role = roles.iter().any(|role| {
             *role == "Performer" || role.contains("MainArtist") || role.contains("FeaturedArtist")
         });
-        if has_role && !existing.contains(person_name) && !names.contains(&person_name.to_string())
-        {
+        if has_role && !existing.contains(person_name) && !names.iter().any(|n| n == person_name) {
             names.push(person_name.to_string());
         }
     }
@@ -74,7 +73,7 @@ pub fn extract_composers_from_performers(performers_str: &str) -> Vec<String> {
         let is_composer = roles
             .iter()
             .any(|r| r.contains("Composer") || r.contains("Lyricist"));
-        if is_composer && !composers.contains(&person_name.to_string()) {
+        if is_composer && !composers.iter().any(|c| c == person_name) {
             composers.push(person_name.to_string());
         }
     }

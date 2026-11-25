@@ -68,7 +68,7 @@ fn build_flac_album_artist(meta: &ComprehensiveMetadata) -> String {
             let has_main_artist_role = a
                 .roles
                 .as_ref()
-                .is_some_and(|roles| roles.contains(&"main-artist".to_string()));
+                .is_some_and(|roles| roles.iter().any(|role| role == "main-artist"));
             let name_matches_conductor = a
                 .name
                 .as_ref()
@@ -97,7 +97,7 @@ fn build_mp3_album_artist(meta: &ComprehensiveMetadata) -> String {
         let has_role = a
             .roles
             .as_ref()
-            .is_some_and(|roles| roles.contains(&"main-artist".to_string()));
+            .is_some_and(|roles| roles.iter().any(|role| role == "main-artist"));
         if has_role && let Some(name) = a.name.as_ref() {
             main.push(name.clone());
         }
