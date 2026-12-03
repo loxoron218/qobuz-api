@@ -1,7 +1,6 @@
 # Implementation Plan: Qobuz API Client Refactor
 
-**Branch**: `001-qobuz-api-refactor` | **Date**: 2026-04-06 | **Spec**: `specs/001-qobuz-api-refactor/spec.md`
-**Input**: Feature specification from `specs/001-qobuz-api-refactor/spec.md`
+**Branch**: `001-qobuz-api-refactor` | **Date**: 2026-04-06 | **Spec**: `specs/001-qobuz-api-refactor/spec.md` **Input**: Feature specification from `specs/001-qobuz-api-refactor/spec.md`
 
 ## Summary
 
@@ -9,22 +8,14 @@ Refactor the `qobuz-api-rust` library into a clean, high-performance Rust crate.
 
 ## Technical Context
 
-**Language/Version**: Rust 2024 edition (latest stable toolchain)
-**Primary Dependencies**: `reqwest` (HTTP), `tokio` (async runtime), `serde`/`serde_json` (serialization), `lofty` (audio metadata), `thiserror` (error types), `anyhow` (binary errors), `tracing`/`tracing-subscriber` (observability), `md5` (request signatures), `base64` (app secret decoding), `regex` (web player credential extraction), `dotenvy` (`.env` file loading), `tokio-stream` (chunked downloads), `rayon` (CPU-bound metadata parallelism), `parking-lot` (locks)
-**Storage**: `.env` file for credential persistence (with `0600` permissions); filesystem for downloaded audio files
-**Testing**: `cargo test` (unit tests at bottom of files), `tempfile` for filesystem fixtures, deterministic mocks for API integration tests, `criterion` for benchmarks
-**Target Platform**: Linux (primary), cross-platform compatible
-**Project Type**: Library crate
-**Performance Goals**: Single `reqwest::Client` with connection pooling (connect timeout: 10s, request timeout: 30s); credential refresh at most once per session; configurable concurrent downloads (default 4); configurable retry limit (default 3) with exponential backoff; `tokio` for I/O-bound, `rayon` for CPU-bound metadata tagging
-**Constraints**: Max 400 lines per file; zero clippy pedantic warnings; no unsafe code; no `unwrap`/`expect`/`panic`; max 3 levels nesting; all public items documented
-**Scale/Scope**: ~15-20 source modules; 6 user stories; 22 functional requirements; single-user desktop client
+**Language/Version**: Rust 2024 edition (latest stable toolchain) **Primary Dependencies**: `reqwest` (HTTP), `tokio` (async runtime), `serde`/`serde_json` (serialization), `lofty` (audio metadata), `thiserror` (error types), `anyhow` (binary errors), `tracing`/`tracing-subscriber` (observability), `md5` (request signatures), `base64` (app secret decoding), `regex` (web player credential extraction), `dotenvy` (`.env` file loading), `tokio-stream` (chunked downloads), `rayon` (CPU-bound metadata parallelism), `parking-lot` (locks) **Storage**: `.env` file for credential persistence (with `0600` permissions); filesystem for downloaded audio files **Testing**: `cargo test` (unit tests at bottom of files), `tempfile` for filesystem fixtures, deterministic mocks for API integration tests, `criterion` for benchmarks **Target Platform**: Linux (primary), cross-platform compatible **Project Type**: Library crate **Performance Goals**: Single `reqwest::Client` with connection pooling (connect timeout: 10s, request timeout: 30s); credential refresh at most once per session; configurable concurrent downloads (default 4); configurable retry limit (default 3) with exponential backoff; `tokio` for I/O-bound, `rayon` for CPU-bound metadata tagging **Constraints**: Max 400 lines per file; zero clippy pedantic warnings; no unsafe code; no `unwrap`/`expect`/`panic`; max 3 levels nesting; all public items documented **Scale/Scope**: ~15-20 source modules; 6 user stories; 22 functional requirements; single-user desktop client
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
 | Principle | Status | Notes |
-|-----------|--------|-------|
+| --- | --- | --- |
 | I. Zero-Compromise Code Quality | PASS | Plan enforces pedantic clippy (68 deny lints), 400-line limit, no unsafe, no `.ui/.xml/.blp`, `macro_rules!` for dedup, `thiserror`/`anyhow` error handling, full documentation |
 | II. Test-First Engineering | PASS | Plan mandates Red-Green-Refactor, unit tests at bottom of files, deterministic mocks, `tempfile` for fixtures, `cargo test` before commit |
 | III. Consistent User Experience | CONDITIONAL PASS | Plan specifies MusicBrainz Picard naming (`Artist/Album/NN. Title.ext`), actionable error messages, uniform quality interface across album/track downloads and file URL retrieval, structured tracing internally. **Note**: Constitution mandates uniform quality interface "across streaming operations" — streaming is explicitly deferred per spec Out of Scope section. The streaming uniformity requirement will be addressed in a future feature. Quality uniformity for this feature covers album downloads, track downloads, and file URL retrieval only. |
@@ -35,7 +26,7 @@ Refactor the `qobuz-api-rust` library into a clean, high-performance Rust crate.
 ### Post-Design Re-Check (after Phase 1)
 
 | Principle | Status | Notes |
-|-----------|--------|-------|
+| --- | --- | --- |
 | I. Zero-Compromise Code Quality | PASS | Data model uses `Option<T>` fields for safe partial deserialization; error type is flat enum with `thiserror`; module structure groups by capability/domain; no file exceeds 400 lines in design; all public items documented in contracts |
 | II. Test-First Engineering | PASS | Contract specifies pre/post-conditions for all public methods; integration test files defined per domain (auth, search, download); deterministic mocking strategy documented in research |
 | III. Consistent User Experience | CONDITIONAL PASS | Quickstart demonstrates MusicBrainz Picard naming; error categories are user-actionable; quality levels present uniform interface across album/track downloads and file URL retrieval. **Note**: Streaming uniformity deferred per spec Out of Scope — see initial constitution check above. |

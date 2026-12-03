@@ -1,8 +1,6 @@
 # Specification Quality Checklist: Qobuz API Client Refactor
 
-**Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-04-06
-**Feature**: [spec.md](../spec.md)
+**Purpose**: Validate specification completeness and quality before proceeding to planning **Created**: 2026-04-06 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
 

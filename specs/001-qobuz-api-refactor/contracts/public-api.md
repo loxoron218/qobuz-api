@@ -66,6 +66,7 @@ Creates a service with explicitly provided app credentials.
 #### `authenticate_with_env(&mut self) -> Result<(), QobuzApiError>`
 
 Reads credentials from environment variables in priority order:
+
 1. `QOBUZ_USER_ID` + `QOBUZ_USER_AUTH_TOKEN` → token-based auth
 2. `QOBUZ_EMAIL` + `QOBUZ_PASSWORD` → email/password auth
 3. `QOBUZ_USERNAME` + `QOBUZ_PASSWORD` → username/password auth
@@ -76,8 +77,7 @@ Reads credentials from environment variables in priority order:
 
 Authenticates with email and MD5-hashed password via `POST /user/login`.
 
-**Pre-condition**: None (works without existing auth).
-**Post-condition**: `user_auth_token` is `Some`.
+**Pre-condition**: None (works without existing auth). **Post-condition**: `user_auth_token` is `Some`.
 
 #### `login_with_token(&mut self, user_id: &str, auth_token: &str) -> Result<(), QobuzApiError>`
 
@@ -89,8 +89,7 @@ Authenticates with user ID and auth token via `POST /user/login`.
 
 Re-extracts app credentials from the Qobuz web player. Writes updated credentials to `.env`.
 
-**Pre-condition**: Can only be called once per session. Returns error on subsequent calls.
-**Post-condition**: `credentials_refreshed` is `true`.
+**Pre-condition**: Can only be called once per session. Returns error on subsequent calls. **Post-condition**: `credentials_refreshed` is `true`.
 
 ### Search
 
@@ -142,24 +141,19 @@ Retrieves an artist's releases.
 
 Gets the download URL for a track at the specified quality.
 
-**Pre-condition**: `user_auth_token` is `Some`.
-**Format IDs**: 5 (MP3 320), 6 (FLAC 16/44.1), 7 (FLAC 24/96), 27 (FLAC 24/192). Named constants are provided in `src/models/file_url.rs` (e.g., `FORMAT_MP3`, `FORMAT_FLAC`, `FORMAT_HIRES_96`, `FORMAT_HIRES_192`).
+**Pre-condition**: `user_auth_token` is `Some`. **Format IDs**: 5 (MP3 320), 6 (FLAC 16/44.1), 7 (FLAC 24/96), 27 (FLAC 24/192). Named constants are provided in `src/models/file_url.rs` (e.g., `FORMAT_MP3`, `FORMAT_FLAC`, `FORMAT_HIRES_96`, `FORMAT_HIRES_192`).
 
 #### `download_track(&self, track_id: i32, format_id: i32, output_dir: &Path, config: Option<&MetadataConfig>) -> Result<PathBuf, QobuzApiError>`
 
 Downloads a single track. Embeds metadata if `config` is provided. Returns the path to the saved file.
 
-**Filename format**: `{track_number:02}. {title}.{ext}`
-**Error recovery**: On signature errors, refreshes credentials and retries once.
+**Filename format**: `{track_number:02}. {title}.{ext}` **Error recovery**: On signature errors, refreshes credentials and retries once.
 
 #### `download_album(&self, album_id: &str, format_id: i32, output_dir: &Path, config: Option<&MetadataConfig>, concurrency: Option<usize>) -> Result<Vec<PathBuf>, QobuzApiError>`
 
 Downloads all tracks in an album concurrently. Returns paths to all saved files.
 
-**Directory format**: `{output_dir}/{artist}/{album_title}/`
-**Concurrency**: When `concurrency` is `None`, defaults to 4 simultaneous downloads. Uses `tokio::sync::Semaphore`.
-**Error recovery**: On signature errors, refreshes credentials once and retries all failed tracks.
-**Partial failure**: If individual tracks fail after all retry attempts, returns `DownloadError` listing failed track IDs. Successfully downloaded files remain on disk. The returned `Vec<PathBuf>` contains only paths of successfully downloaded tracks.
+**Directory format**: `{output_dir}/{artist}/{album_title}/` **Concurrency**: When `concurrency` is `None`, defaults to 4 simultaneous downloads. Uses `tokio::sync::Semaphore`. **Error recovery**: On signature errors, refreshes credentials once and retries all failed tracks. **Partial failure**: If individual tracks fail after all retry attempts, returns `DownloadError` listing failed track IDs. Successfully downloaded files remain on disk. The returned `Vec<PathBuf>` contains only paths of successfully downloaded tracks.
 
 ### Favorites
 
@@ -206,6 +200,7 @@ All fields are public booleans. See data-model.md for complete field list.
 All fallible operations return `Result<T, QobuzApiError>`. The error type implements `std::error::Error`, `Debug`, `Send`, `Sync`, and `'static`.
 
 **Error categories**:
+
 - `AuthenticationError` — Invalid credentials, expired tokens
 - `HttpError` — Network failures, timeouts
 - `ApiErrorResponse` — API returned error status

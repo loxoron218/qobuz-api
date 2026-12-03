@@ -1,7 +1,6 @@
 # Tasks: Qobuz API Client Refactor
 
-**Input**: Design documents from `/specs/001-qobuz-api-refactor/`
-**Prerequisites**: plan.md, spec.md, data-model.md, contracts/public-api.md, research.md, quickstart.md
+**Input**: Design documents from `/specs/001-qobuz-api-refactor/` **Prerequisites**: plan.md, spec.md, data-model.md, contracts/public-api.md, research.md, quickstart.md
 
 **Tests**: Unit tests at bottom of files per AGENTS.md conventions. Test tasks are included per constitution Principle II (Test-First Engineering: Red-Green-Refactor). Per the constitution, test tasks are listed FIRST in each implementation section — write tests (Red), implement (Green), then refactor.
 

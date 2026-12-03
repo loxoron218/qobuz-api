@@ -87,12 +87,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### 4. Quality Levels
 
-| Format ID | Quality | Format |
-|-----------|---------|--------|
-| 5 | MP3 320kbps | Lossy |
-| 6 | FLAC 16-bit/44.1kHz | CD quality |
-| 7 | FLAC 24-bit/96kHz | Hi-Res |
-| 27 | FLAC 24-bit/192kHz | Hi-Res |
+| Format ID | Quality             | Format     |
+| --------- | ------------------- | ---------- |
+| 5         | MP3 320kbps         | Lossy      |
+| 6         | FLAC 16-bit/44.1kHz | CD quality |
+| 7         | FLAC 24-bit/96kHz   | Hi-Res     |
+| 27        | FLAC 24-bit/192kHz  | Hi-Res     |
 
 ### 5. Search Examples
 

@@ -22,7 +22,7 @@
 
 **Confirmed in scope**: Authentication, search, download, metadata embedding, and favorites management.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Authenticate with Qobuz (Priority: P1)
 
@@ -143,7 +143,7 @@ A user wants to add albums, artists, and tracks to their Qobuz favorites list, r
 - What happens when metadata fields contain special characters or very long values? Filenames should be sanitized (truncated to 255 bytes maximum, stripped of path separators and control characters) and metadata should be encoded correctly for each audio format.
 - How does the system handle concurrent download requests? Each download should complete independently without interfering with others, bounded by a configurable concurrency limit (default: 4 simultaneous downloads). If individual tracks in an album download fail, successfully downloaded files remain on disk and a `DownloadError` listing failed track IDs is returned (see FR-008).
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -192,7 +192,7 @@ Constitution Principle III references GUI elements and a uniform quality interfa
 - **Subscription**: The user's Qobuz subscription details (tier, status). Referenced via the `User` entity.
 - **QobuzApiError**: Structured error type covering authentication, network, API response, metadata, download, and rate limiting failures
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
