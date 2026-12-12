@@ -1,7 +1,5 @@
 //! Cover art fetching for tracks.
 
-use tracing::warn;
-
 use crate::{api::service_state::QobuzApiService, metadata::extractor::ComprehensiveMetadata};
 
 /// Fetches cover art binary data for a track if a cover art URL is available.
@@ -24,13 +22,13 @@ pub async fn fetch_track_cover(
     let resp = match service.http_client().get_with_auth(url, token, None).await {
         Ok(r) => r,
         Err(e) => {
-            warn!(error = %e, "Cover art HTTP request failed");
+            eprintln!("ERROR: Cover art HTTP request failed: {e}");
             return None;
         }
     };
     match resp.bytes().await {
         Err(e) => {
-            warn!(error = %e, "Failed to read cover art bytes");
+            eprintln!("ERROR: Failed to read cover art bytes: {e}");
             None
         }
         Ok(b) => Some(b.to_vec()),

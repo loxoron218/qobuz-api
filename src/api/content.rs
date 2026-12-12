@@ -243,50 +243,67 @@ where
 mod tests {
     use std::sync::atomic::AtomicBool;
 
-    use {
-        anyhow::{Result, anyhow, ensure},
-        tokio::runtime::Runtime,
-    };
+    use tokio::runtime::Runtime;
 
     use crate::{
         api::content::{check_cancel, fetch_with_cancel},
-        errors::QobuzApiError::{self, Canceled as CanceledVariant},
+        errors::{
+            QobuzApiError::{self, Canceled, UnexpectedApiResponseError},
+            diagnostics::require,
+        },
     };
 
     #[test]
-    fn check_cancel_without_flag_succeeds() -> Result<()> {
+    fn check_cancel_without_flag_succeeds() -> Result<(), QobuzApiError> {
         check_cancel(None)?;
         Ok(())
     }
 
     #[test]
-    fn check_cancel_with_flag_fails() -> Result<()> {
+    fn check_cancel_with_flag_fails() -> Result<(), QobuzApiError> {
         let cancel = AtomicBool::new(true);
         let result = check_cancel(Some(&cancel));
-        ensure!(result.is_err(), "expected canceled error");
-        let err = result.err().ok_or_else(|| anyhow!("expected error"))?;
-        ensure!(matches!(err, CanceledVariant), "expected Canceled variant");
+        require(
+            result.is_err(),
+            format!("expected canceled error: {result:?}"),
+        )?;
+        let Err(error) = result else {
+            return Err(UnexpectedApiResponseError {
+                message: "expected error".into(),
+                status: None,
+            });
+        };
+        require(
+            matches!(error, Canceled),
+            format!("expected canceled error: {error:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn fetch_with_cancel_returns_value() -> Result<()> {
+    fn fetch_with_cancel_returns_value() -> Result<(), QobuzApiError> {
         let rt = Runtime::new()?;
         let value = rt.block_on(fetch_with_cancel(None, async || {
             Ok::<i32, QobuzApiError>(7)
         }))?;
-        ensure!(value == 7, "unexpected fetch value");
+        require(
+            value == 7,
+            format!("unexpected fetch value: {value:?} != {:?}", 7),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn fetch_with_cancel_respects_cancel() -> Result<()> {
+    fn fetch_with_cancel_respects_cancel() -> Result<(), QobuzApiError> {
         let cancel = AtomicBool::new(true);
         let rt = Runtime::new()?;
         let result = rt.block_on(fetch_with_cancel(Some(&cancel), async || {
             Ok::<i32, QobuzApiError>(7)
         }));
-        ensure!(result.is_err(), "expected canceled error");
+        require(
+            result.is_err(),
+            format!("expected canceled error: {result:?}"),
+        )?;
         Ok(())
     }
 }

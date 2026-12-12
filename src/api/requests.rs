@@ -12,7 +12,10 @@ use crate::{
         http_client::HttpClient,
         response::{parse_response, timestamp},
     },
-    errors::QobuzApiError::{self, DownloadError, RateLimitError, ResourceNotFoundError},
+    errors::{
+        DownloadStage::Request,
+        QobuzApiError::{self, DownloadError, RateLimitError, ResourceNotFoundError},
+    },
     signing::sign_request,
 };
 
@@ -233,10 +236,12 @@ pub async fn download_stream(
         Err(ResourceNotFoundError {
             resource_type: "file".to_string(),
             resource_id: url.to_string(),
+            status: Some(status.as_u16()),
         })
     } else {
         Err(DownloadError {
             message: format!("HTTP {status}"),
+            stage: Request,
         })
     }
 }
@@ -272,6 +277,7 @@ pub async fn retry_with_backoff(
             sleep(Duration::from_millis(delay)).await;
             last_error = Some(RateLimitError {
                 message: format!("Rate limited, retry {attempt}/{MAX_RETRIES}"),
+                attempt,
             });
             continue;
         }
@@ -281,6 +287,7 @@ pub async fn retry_with_backoff(
 
     Err(last_error.unwrap_or_else(|| RateLimitError {
         message: "Rate limited: retries exhausted".to_string(),
+        attempt: MAX_RETRIES.saturating_add(1),
     }))
 }
 

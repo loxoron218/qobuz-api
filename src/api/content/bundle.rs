@@ -6,10 +6,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use {
-    tokio::{spawn, sync::Semaphore},
-    tracing::{error, info, warn},
-};
+use tokio::{spawn, sync::Semaphore};
 
 use crate::{
     api::{
@@ -20,7 +17,10 @@ use crate::{
         requests::{RequestAuth, download_stream},
         service_state::QobuzApiService,
     },
-    errors::QobuzApiError::{self, DownloadError},
+    errors::{
+        DownloadStage::{TaskJoin, UrlResolve},
+        QobuzApiError::{self, DownloadError},
+    },
     metadata::{
         config::{MetadataConfig, MetadataField::CoverArt},
         embedder::embed_metadata_batch,
@@ -112,6 +112,7 @@ async fn download_album_tracks(
             .await
             .map_err(|e| DownloadError {
                 message: format!("Semaphore error: {e}"),
+                stage: TaskJoin,
             })?;
 
         let dir_clone = dir.to_path_buf();
@@ -137,6 +138,7 @@ async fn download_album_tracks(
 
             let url = file_url.url.ok_or_else(|| DownloadError {
                 message: format!("No download URL for track {track_id}"),
+                stage: UrlResolve,
             })?;
 
             let (offset, range) = detect_resume_offset(&dir_clone, track_id, format_id);
@@ -157,12 +159,10 @@ async fn download_album_tracks(
             )
             .await?;
 
-            info!(
-                track_id,
-                format_id,
-                path = %path.display(),
-                resumed,
-                "Track downloaded"
+            println!(
+                "Track downloaded: track_id={track_id} format_id={format_id} path={} \
+                 resumed={resumed}",
+                path.display()
             );
 
             drop(permit);
@@ -179,12 +179,13 @@ async fn download_album_tracks(
         match handle.await {
             Ok(Ok(path)) => results.push(path),
             Ok(Err(e)) => {
-                error!(error = %e, "Track download failed");
+                eprintln!("ERROR: Track download failed: {e}");
                 return Err(e);
             }
             Err(e) => {
                 return Err(DownloadError {
                     message: format!("Task join error: {e}"),
+                    stage: TaskJoin,
                 });
             }
         }
@@ -278,7 +279,10 @@ pub async fn download_album(
     let results =
         download_album_tracks(service, &track_ids, format_id, &dir, concurrency, cancel).await?;
 
-    info!(album_id, count = results.len(), "Album download complete");
+    println!(
+        "Album download complete: album_id={album_id} count={}",
+        results.len()
+    );
 
     if let Some(cfg) = config {
         embed_album_metadata(service, &album, &track_ids, &results, cfg).await?;
@@ -334,10 +338,11 @@ fn detect_resume_offset(
 /// * `track_id` - Track identifier for logging
 fn warn_if_not_resumed(had_offset: bool, resumed: bool, track_id: i32) {
     if had_offset && !resumed {
-        warn!(
-            track_id,
-            "Server did not support Range request, re-downloading full file"
+        let message = format!(
+            "Server did not support Range request for track_id={track_id}, re-downloading full \
+             file"
         );
+        eprintln!("WARN: {message}");
     }
 }
 
@@ -371,13 +376,13 @@ async fn download_cover_data(
     let resp = match service.http_client().get_with_auth(&url, token, None).await {
         Ok(r) => r,
         Err(e) => {
-            warn!(error = %e, "Cover art download failed");
+            eprintln!("ERROR: Cover art download failed: {e}");
             return Ok(None);
         }
     };
     match resp.bytes().await {
         Err(e) => {
-            warn!(error = %e, "Failed to read cover art bytes");
+            eprintln!("ERROR: Failed to read cover art bytes: {e}");
             Ok(None)
         }
         Ok(b) => Ok(Some(b.to_vec())),

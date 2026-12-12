@@ -1,14 +1,8 @@
 //! Download and credential test setup helpers.
 
-use std::path::PathBuf;
+use std::{env::temp_dir, fs::create_dir_all, path::PathBuf, process::id};
 
-use {
-    anyhow::{Error, Result},
-    tempfile::TempDir,
-    tracing::info,
-};
-
-use qobuz_api::api::service_state::QobuzApiService;
+use qobuz_api::{api::service_state::QobuzApiService, errors::QobuzApiError};
 
 use crate::{
     acquisition::{get_download_config, query::find_album_id},
@@ -23,7 +17,7 @@ pub struct AlbumDownloadSetup {
     /// Album ID to download.
     pub album_id: String,
     /// Temporary directory for downloaded files.
-    pub temp_dir: TempDir,
+    pub temp_dir: PathBuf,
     /// Audio format ID.
     pub format_id: i32,
 }
@@ -36,18 +30,15 @@ pub struct AlbumDownloadSetup {
 ///
 /// # Errors
 ///
-/// Returns an error if authentication fails or the album cannot be found.
-pub fn setup_album_download() -> Result<AlbumDownloadSetup> {
+/// Returns a `QobuzApiError` if authentication fails or the album cannot be found.
+pub fn setup_album_download() -> Result<AlbumDownloadSetup, QobuzApiError> {
     let config = get_download_config();
     let service = create_authenticated_service()?;
     let album_id = find_album_id(&service, config.album_query())?;
-    let temp_dir = TempDir::new()?;
+    let temp_dir = temp_dir().join(format!("qobuz-live-album-download-{}", id()));
+    create_dir_all(&temp_dir)?;
 
-    info!(
-        album_id,
-        path = %temp_dir.path().display(),
-        "Downloading album"
-    );
+    println!("Downloading album {album_id} to {}", temp_dir.display());
 
     Ok(AlbumDownloadSetup {
         service,
@@ -70,19 +61,16 @@ pub fn setup_album_download() -> Result<AlbumDownloadSetup> {
 ///
 /// # Errors
 ///
-/// Returns an error if the album download fails.
+/// Returns a `QobuzApiError` if the album download fails.
 pub fn download_album(
     setup: &mut AlbumDownloadSetup,
     max_tracks: Option<usize>,
-) -> Result<Vec<PathBuf>> {
-    setup
-        .service
-        .download_album(
-            &setup.album_id,
-            setup.format_id,
-            setup.temp_dir.path(),
-            None,
-            max_tracks,
-        )
-        .map_err(Error::from)
+) -> Result<Vec<PathBuf>, QobuzApiError> {
+    setup.service.download_album(
+        &setup.album_id,
+        setup.format_id,
+        &setup.temp_dir,
+        None,
+        max_tracks,
+    )
 }

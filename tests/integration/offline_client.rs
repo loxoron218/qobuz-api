@@ -2,7 +2,7 @@
 
 use std::pin::Pin;
 
-use {reqwest::Response, tracing::info};
+use reqwest::Response;
 
 use qobuz_api::{
     api::http_client::HttpClient,
@@ -39,11 +39,10 @@ impl HttpClient for StubHttpClient {
         token: &str,
         range: Option<&str>,
     ) -> Pin<Box<dyn Future<Output = Result<Response, QobuzApiError>> + Send + '_>> {
-        info!(
-            url,
-            token_len = token.len(),
-            has_range = range.is_some(),
-            "stub HTTP client received authenticated request"
+        println!(
+            "stub HTTP client received authenticated request: url={url} token_len={} has_range={}",
+            token.len(),
+            range.is_some()
         );
         stub_not_configured()
     }
@@ -65,11 +64,9 @@ fn stub_with_log(
     params: &[(&str, &str)],
     kind: &str,
 ) -> Pin<Box<dyn Future<Output = Result<Response, QobuzApiError>> + Send + 'static>> {
-    info!(
-        url,
-        param_count = params.len(),
-        kind,
-        "stub HTTP client received request"
+    println!(
+        "stub HTTP client received request: kind={kind} url={url} param_count={}",
+        params.len()
     );
     stub_not_configured()
 }
@@ -80,6 +77,7 @@ fn stub_not_configured()
     Box::pin(async {
         Err(UnexpectedApiResponseError {
             message: "stub not yet configured".to_string(),
+            status: None,
         })
     })
 }

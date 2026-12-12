@@ -79,15 +79,17 @@ pub fn get_download_config() -> &'static DownloadConfig {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::metadata;
-
-    use {
-        anyhow::{Result, anyhow, ensure},
-        tempfile::TempDir,
-        tracing::info,
+    use std::{
+        env::temp_dir,
+        fs::{create_dir_all, metadata, remove_dir_all},
+        path::{Path, PathBuf},
+        process::id,
     };
 
-    use qobuz_api::api::content::{quality::MP3_320, stream::FileUrl};
+    use qobuz_api::{
+        api::content::{quality::MP3_320, stream::FileUrl},
+        errors::QobuzApiError::{self, ResourceNotFoundError, UnexpectedApiResponseError},
+    };
 
     use crate::{
         acquisition::{
@@ -95,12 +97,12 @@ mod tests {
             query::{find_album_id, find_track_id},
             setup::{download_album, setup_album_download},
         },
-        create_authenticated_service, init_logging,
+        create_authenticated_service, init_logging, require,
     };
 
     const TRIAL_DURATION_THRESHOLD_SECS: f64 = 30.0;
 
-    fn find_track_file_url() -> Result<(i32, FileUrl)> {
+    fn find_track_file_url() -> Result<(i32, FileUrl), QobuzApiError> {
         let config = get_download_config();
         let mut service = create_authenticated_service()?;
         let track_id = find_track_id(&service, &config.track_query)?;
@@ -110,16 +112,41 @@ mod tests {
 
     fn log_clip_status(track_id: i32, duration: f64) {
         if duration < TRIAL_DURATION_THRESHOLD_SECS {
-            info!(
-                track_id,
-                duration, "Trial clip detected, credentials may lack subscription"
+            println!(
+                "track {track_id} trial clip detected (duration {duration}s), credentials may \
+                 lack subscription"
             );
         } else {
-            info!(
-                track_id,
-                duration, "Full content returned, subscription credentials valid"
+            println!(
+                "track {track_id} full content returned (duration {duration}s), subscription \
+                 credentials valid"
             );
         }
+    }
+
+    fn make_temp_dir(name: &str) -> Result<PathBuf, QobuzApiError> {
+        let dir = temp_dir().join(format!("qobuz-live-{name}-{}", id()));
+        drop(remove_dir_all(&dir));
+        create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    fn assert_track_file_valid(path: &Path, temp_dir: &Path) {
+        assert!(path.exists(), "downloaded track should exist at {path:?}");
+
+        let result_metadata = metadata(path);
+        let Ok(file_metadata) = result_metadata else {
+            drop(remove_dir_all(temp_dir));
+            assert!(
+                result_metadata.is_err(),
+                "read file metadata failed: {result_metadata:?}"
+            );
+            return;
+        };
+        assert!(
+            file_metadata.len() > 0,
+            "track file should not be empty: {path:?}"
+        );
     }
 
     #[test]
@@ -128,39 +155,40 @@ mod tests {
     }
 
     #[test]
-    fn live_get_track_file_url_returns_valid_url() -> Result<()> {
-        let file_url = find_track_file_url()?.1;
-
-        ensure!(
-            file_url.url.is_some(),
-            "get_track_file_url should return a URL, got: {file_url:?}"
-        );
-
+    fn live_get_track_file_url_returns_valid_url() -> Result<(), QobuzApiError> {
+        let (_, file_url) = find_track_file_url()?;
         let url = file_url
             .url
             .as_deref()
-            .ok_or_else(|| anyhow!("file URL should be present"))?;
-        ensure!(
+            .ok_or_else(|| UnexpectedApiResponseError {
+                message: format!("get_track_file_url should return a URL, got: {file_url:?}"),
+                status: None,
+            })?;
+        require(
             url.starts_with("http"),
-            "file URL should start with http, got: {url}"
-        );
-
+            format!("file URL should start with http, got: {url}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn live_download_track_saves_file() -> Result<()> {
+    fn live_download_track_saves_file() -> Result<(), QobuzApiError> {
         let config = get_download_config();
         let mut service = create_authenticated_service()?;
         let track_id = find_track_id(&service, &config.track_query)?;
-        let temp_dir = TempDir::new()?;
+        let temp_dir = make_temp_dir("download-track-saves-file")?;
 
-        let path = service.download_track(track_id, config.format_id, temp_dir.path(), None)?;
+        let path = service.download_track(track_id, config.format_id, &temp_dir, None)?;
+        require(
+            path.exists(),
+            format!("downloaded file should exist at {path:?}"),
+        )?;
 
-        ensure!(path.exists(), "downloaded file should exist at {path:?}");
-
-        let metadata = metadata(&path)?;
-        ensure!(metadata.len() > 0, "downloaded file should not be empty");
+        let file_metadata = metadata(&path)?;
+        require(
+            file_metadata.len() > 0,
+            "downloaded file should not be empty".into(),
+        )?;
 
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
 
@@ -169,117 +197,143 @@ mod tests {
         } else {
             "flac"
         };
-        ensure!(
+        require(
             ext == expected_ext,
-            "file extension should be '{expected_ext}', got '{ext}'"
-        );
+            format!("file extension should be '{expected_ext}', got '{ext}'"),
+        )?;
 
+        drop(remove_dir_all(&temp_dir));
         Ok(())
     }
 
     #[test]
-    fn live_download_track_detects_trial_clip() -> Result<()> {
+    fn live_download_track_detects_trial_clip() -> Result<(), QobuzApiError> {
         let (track_id, file_url) = find_track_file_url()?;
-
         let duration = file_url
             .duration
-            .ok_or_else(|| anyhow!("file URL response missing duration"))?;
+            .ok_or_else(|| UnexpectedApiResponseError {
+                message: "live_download_track_detects_trial_clip missing duration".into(),
+                status: None,
+            })?;
         log_clip_status(track_id, duration);
 
-        ensure!(
+        require(
             file_url.url.is_some(),
-            "file URL should be present even for trial clips"
-        );
+            "file URL should be present even for trial clips".into(),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn live_download_track_mp3_format() -> Result<()> {
+    fn live_download_track_mp3_format() -> Result<(), QobuzApiError> {
         let mut service = create_authenticated_service()?;
         let track_id = find_track_id(&service, &get_download_config().track_query)?;
-        let temp_dir = TempDir::new()?;
+        let temp_dir = make_temp_dir("download-track-mp3")?;
 
-        let path = service.download_track(track_id, MP3_320, temp_dir.path(), None)?;
+        let path = service.download_track(track_id, MP3_320, &temp_dir, None)?;
+        require(path.exists(), "MP3 file should exist".into())?;
 
-        ensure!(path.exists(), "MP3 file should exist");
-
-        let metadata = metadata(&path)?;
-        ensure!(metadata.len() > 0, "MP3 file should not be empty");
+        let file_metadata = metadata(&path)?;
+        require(
+            file_metadata.len() > 0,
+            "MP3 file should not be empty".into(),
+        )?;
 
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        ensure!(ext == "mp3", "extension should be mp3, got '{ext}'");
+        require(
+            ext == "mp3",
+            format!("extension should be mp3, got '{ext}'"),
+        )?;
 
+        drop(remove_dir_all(&temp_dir));
         Ok(())
     }
 
     #[test]
-    fn live_download_album_downloads_all_tracks() -> Result<()> {
+    fn live_download_album_downloads_all_tracks() -> Result<(), QobuzApiError> {
         let config = get_download_config();
         let mut service = create_authenticated_service()?;
         let album_id = find_album_id(&service, &config.album_query)?;
-        let temp_dir = TempDir::new()?;
+        let temp_dir = make_temp_dir("download-album-all-tracks")?;
 
         let paths =
-            service.download_album(&album_id, config.format_id, temp_dir.path(), None, Some(2))?;
-
-        ensure!(
+            service.download_album(&album_id, config.format_id, &temp_dir, None, Some(2))?;
+        require(
             !paths.is_empty(),
-            "download_album should return at least one file"
-        );
+            "download_album should return at least one file".into(),
+        )?;
 
         for path in &paths {
-            ensure!(path.exists(), "downloaded track should exist at {path:?}");
-
-            let metadata = metadata(path)?;
-            ensure!(
-                metadata.len() > 0,
-                "track file should not be empty: {path:?}"
-            );
+            assert_track_file_valid(path, &temp_dir);
         }
 
+        drop(remove_dir_all(&temp_dir));
         Ok(())
     }
 
     #[test]
-    fn live_download_album_creates_artist_album_directory() -> Result<()> {
+    fn live_download_album_creates_artist_album_directory() -> Result<(), QobuzApiError> {
         let mut setup = setup_album_download()?;
         let paths = download_album(&mut setup, Some(2))?;
+        require(!paths.is_empty(), "should have downloaded tracks".into())?;
 
-        ensure!(!paths.is_empty(), "should have downloaded tracks");
+        let Some(first_path) = paths.first() else {
+            drop(remove_dir_all(&setup.temp_dir));
+            return Err(UnexpectedApiResponseError {
+                message: "expected at least one downloaded file".into(),
+                status: None,
+            });
+        };
+        let Some(parent) = first_path.parent() else {
+            drop(remove_dir_all(&setup.temp_dir));
+            return Err(UnexpectedApiResponseError {
+                message: "downloaded file has no parent directory".into(),
+                status: None,
+            });
+        };
 
-        let first_path = paths
-            .first()
-            .ok_or_else(|| anyhow!("expected at least one downloaded file"))?;
-        let parent = first_path
-            .parent()
-            .ok_or_else(|| anyhow!("downloaded file has no parent directory"))?;
+        require(
+            parent != setup.temp_dir,
+            "tracks should be in an artist/album subdirectory, not directly in temp dir".into(),
+        )?;
 
-        ensure!(
-            parent != setup.temp_dir.path(),
-            "tracks should be in an artist/album subdirectory, not directly in temp dir"
-        );
+        let Some(artist_dir) = parent.parent() else {
+            drop(remove_dir_all(&setup.temp_dir));
+            return Err(UnexpectedApiResponseError {
+                message: "album directory has no parent".into(),
+                status: None,
+            });
+        };
 
-        let artist_dir = parent
-            .parent()
-            .ok_or_else(|| anyhow!("album directory has no parent"))?;
+        require(
+            artist_dir.starts_with(&setup.temp_dir),
+            "directory structure should be <temp_dir>/<artist>/<album>/".into(),
+        )?;
 
-        ensure!(
-            artist_dir.starts_with(setup.temp_dir.path()),
-            "directory structure should be <temp_dir>/<artist>/<album>/"
-        );
-
+        drop(remove_dir_all(&setup.temp_dir));
         Ok(())
     }
 
     #[test]
-    fn live_get_track_file_url_for_nonexistent_track_returns_error() -> Result<()> {
+    fn live_get_track_file_url_for_nonexistent_track_returns_error() -> Result<(), QobuzApiError> {
         let mut service = create_authenticated_service()?;
-
         let result = service.get_track_file_url(999_999_999, MP3_320);
-        ensure!(
+        require(
             result.is_err(),
-            "get_track_file_url for nonexistent track should return error, got: {result:?}"
-        );
+            format!(
+                "get_track_file_url for nonexistent track should return error, got: {result:?}"
+            ),
+        )?;
+        let error = result.err().ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_track_file_url_for_nonexistent_track_returns_error expected error \
+                      missing"
+                .into(),
+            status: None,
+        })?;
+        require(
+            matches!(error, ResourceNotFoundError { .. }),
+            format!("unexpected error variant: {error:?}"),
+        )?;
         Ok(())
     }
 }

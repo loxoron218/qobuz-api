@@ -5,8 +5,6 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use tracing::info;
-
 use crate::{
     api::{
         content::{
@@ -14,7 +12,10 @@ use crate::{
         },
         service_state::QobuzApiService,
     },
-    errors::QobuzApiError::{self, DownloadError},
+    errors::{
+        DownloadStage::ArtistReleases,
+        QobuzApiError::{self, DownloadError},
+    },
     metadata::config::MetadataConfig,
 };
 
@@ -58,6 +59,7 @@ pub async fn download_artist(
     if album_items.is_empty() {
         return Err(DownloadError {
             message: "No releases found for artist".to_string(),
+            stage: ArtistReleases,
         });
     }
 
@@ -84,10 +86,9 @@ pub async fn download_artist(
         all_paths.extend(paths);
     }
 
-    info!(
-        artist_id,
-        count = all_paths.len(),
-        "Artist download complete"
+    println!(
+        "Artist download complete: artist_id={artist_id} count={}",
+        all_paths.len()
     );
 
     Ok(all_paths)

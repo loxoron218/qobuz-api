@@ -12,13 +12,15 @@ use {
     md5::{Digest, Md5},
     serde::Deserialize,
     tokio::runtime::Runtime,
-    tracing::{error, info},
 };
 
 use crate::{
     api::{http_client::HttpClient, requests::post, service_state::QobuzApiService},
     credentials::{save_app_credentials, web::extract_from_web_player},
-    errors::QobuzApiError::{self, AuthenticationError, CredentialsError},
+    errors::{
+        CredentialStage::Refresh,
+        QobuzApiError::{self, AuthenticationError, CredentialsError},
+    },
     signing::to_hex,
 };
 
@@ -77,10 +79,7 @@ impl QobuzApiService {
         if let (Ok(user_id), Ok(token)) =
             (get_env("QOBUZ_USER_ID"), get_env("QOBUZ_USER_AUTH_TOKEN"))
         {
-            info!(
-                method = "token",
-                "Using token-based authentication from environment"
-            );
+            println!("Using token-based authentication from environment");
 
             let rt = Runtime::new()?;
             rt.block_on(login_with_token_inner(
@@ -92,7 +91,7 @@ impl QobuzApiService {
             ))?;
 
             self.set_auth_token(token.trim().to_string());
-            info!(method = "token", "Authentication successful");
+            println!("Authentication successful");
             return Ok(());
         }
 
@@ -103,16 +102,15 @@ impl QobuzApiService {
                     "No QOBUZ_USER_ID/QOBUZ_USER_AUTH_TOKEN or QOBUZ_EMAIL/QOBUZ_PASSWORD \
                      environment variables found: {var_error}"
                 ),
+                user_id: None,
             })?;
 
         let password = get_env("QOBUZ_PASSWORD").map_err(|var_error| AuthenticationError {
             message: format!("QOBUZ_PASSWORD environment variable not found: {var_error}"),
+            user_id: None,
         })?;
 
-        info!(
-            method = "email",
-            "Using email/password authentication from environment"
-        );
+        println!("Using email/password authentication from environment");
 
         let rt = Runtime::new()?;
         let token = rt.block_on(login_inner(
@@ -124,7 +122,7 @@ impl QobuzApiService {
         ))?;
 
         self.set_auth_token(token);
-        info!(method = "email", "Authentication successful");
+        println!("Authentication successful");
         Ok(())
     }
 
@@ -143,7 +141,7 @@ impl QobuzApiService {
     ///
     /// Returns a `QobuzApiError` if the login request fails or no token is returned.
     pub fn login(&mut self, email: &str, password: &str) -> Result<(), QobuzApiError> {
-        info!(email = email, "Attempting login");
+        println!("Attempting login for {email}");
 
         let rt = Runtime::new()?;
         let token = rt.block_on(login_inner(
@@ -155,7 +153,7 @@ impl QobuzApiService {
         ))?;
 
         self.set_auth_token(token);
-        info!(email, "Login successful");
+        println!("Login successful for {email}");
         Ok(())
     }
 
@@ -178,7 +176,7 @@ impl QobuzApiService {
         user_id: &str,
         auth_token: &str,
     ) -> Result<(), QobuzApiError> {
-        info!(user_id = user_id, "Attempting token login");
+        println!("Attempting token login for user {user_id}");
 
         let rt = Runtime::new()?;
         rt.block_on(login_with_token_inner(
@@ -190,7 +188,7 @@ impl QobuzApiService {
         ))?;
 
         self.set_auth_token(auth_token.to_string());
-        info!(user_id, "Token login successful");
+        println!("Token login successful for user {user_id}");
         Ok(())
     }
 
@@ -209,19 +207,20 @@ impl QobuzApiService {
         if self.is_credentials_refreshed() {
             let err = CredentialsError {
                 message: "Credentials can only be refreshed once per session".to_string(),
+                stage: Refresh,
             };
-            error!(error = %err, "Credential refresh attempted more than once per session");
+            eprintln!("ERROR: Credential refresh attempted more than once per session: {err}");
             return Err(err);
         }
 
-        info!(
-            source = "web_player",
-            "Refreshing app credentials from web player"
-        );
+        println!("Refreshing app credentials from web player");
 
         let rt = Runtime::new()?;
         let (app_id, app_secret) = rt.block_on(extract_from_web_player()).map_err(|e| {
-            error!(error = %e, "Web player credential extraction failed; manual configuration required");
+            let message = format!(
+                "Web player credential extraction failed; manual configuration required: {e}"
+            );
+            eprintln!("ERROR: {message}");
             e
         })?;
 
@@ -233,10 +232,7 @@ impl QobuzApiService {
         self.rebuild_http_client()?;
         self.mark_credentials_refreshed();
 
-        info!(
-            source = "web_player",
-            "App credentials refreshed successfully"
-        );
+        println!("App credentials refreshed successfully");
         Ok(())
     }
 }
@@ -278,8 +274,9 @@ async fn login_inner(
     response.user_auth_token.ok_or_else(|| {
         let err = AuthenticationError {
             message: "Login succeeded but no user_auth_token in response".to_string(),
+            user_id: None,
         };
-        error!(error = %err, "Login response missing user_auth_token");
+        eprintln!("ERROR: Login response missing user_auth_token: {err}");
         err
     })
 }
@@ -319,8 +316,9 @@ async fn login_with_token_inner(
     if response.user_auth_token.is_none() {
         let err = AuthenticationError {
             message: "Token login succeeded but no user_auth_token in response".to_string(),
+            user_id: None,
         };
-        error!(error = %err, "Token login response missing user_auth_token");
+        eprintln!("ERROR: Token login response missing user_auth_token: {err}");
         return Err(err);
     }
 
@@ -331,8 +329,9 @@ async fn login_with_token_inner(
                 message: format!(
                     "User ID mismatch: requested {user_id} but API returned {returned_id}"
                 ),
+                user_id: Some(user.id),
             };
-            error!(error = %err, "Token login user ID mismatch");
+            eprintln!("ERROR: Token login user ID mismatch: {err}");
             return Err(err);
         }
     }

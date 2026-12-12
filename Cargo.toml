@@ -9,7 +9,6 @@ repository = "https://github.com/loxoron218/qobuz-api"
 version = "4.0.0"
 
 [dependencies]
-anyhow = { version = "1.0.105", default-features = false }
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 lofty = { version = "0.25.5", default-features = false, features = [
     "id3v2_compression_support",
@@ -26,28 +25,17 @@ serde = { version = "1.0.229", default-features = false, features = ["derive"] }
 serde_json = { version = "1.0.154", default-features = false, features = [
     "std",
 ] }
-thiserror = { version = "2.0.21", default-features = false }
 tokio = { version = "1.54.1", default-features = false, features = [
     "io-util",
     "macros",
     "rt-multi-thread",
 ] }
 tokio-stream = { version = "0.1.19", default-features = false }
-tracing = { version = "0.1.44", default-features = false, features = [
-    "attributes",
-] }
-tracing-subscriber = { version = "0.3.23", default-features = false, features = [
-    "ansi",
-    "env-filter",
-    "fmt",
-] }
-
 [features]
 live-tests = []
 
 [dev-dependencies]
 criterion = { version = "0.8.2", default-features = false }
-tempfile = { version = "3.27.0", default-features = false }
 
 [[bench]]
 harness = false
@@ -130,8 +118,6 @@ nursery = { level = "deny", priority = -1 }
 panic = "deny"
 panic_in_result_fn = "deny"
 pedantic = { level = "deny", priority = -1 }
-print_stderr = "deny"
-print_stdout = "deny"
 pub_use = "deny"
 rc_buffer = "deny"
 rc_mutex = "deny"

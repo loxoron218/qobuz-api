@@ -7,10 +7,7 @@ use std::{
     time::Duration,
 };
 
-use {
-    tokio::time::sleep,
-    tracing::{info, warn},
-};
+use tokio::time::sleep;
 
 use crate::{
     api::{
@@ -140,14 +137,12 @@ pub async fn download_track(
             }
             Err(e) if is_retryable_network_error(&e) && attempt < MAX_DOWNLOAD_RETRIES => {
                 let delay = DOWNLOAD_RETRY_BASE_DELAY_MS.saturating_mul(2u64.pow(attempt));
-                warn!(
-                    track_id,
-                    attempt,
-                    delay_ms = delay,
-                    path = %path.display(),
-                    error = %e,
-                    "Download failed, retrying with resume"
+                let message = format!(
+                    "Download failed, retrying with resume: track_id={track_id} attempt={attempt} \
+                     delay_ms={delay} path={} error={e}",
+                    path.display()
                 );
+                eprintln!("WARN: {message}");
                 sleep(Duration::from_millis(delay)).await;
             }
             Err(e) => return Err(e),
@@ -158,12 +153,9 @@ pub async fn download_track(
         return Err(Canceled);
     }
 
-    info!(
-        track_id,
-        format_id,
-        path = %path.display(),
-        resumed,
-        "Track downloaded"
+    println!(
+        "Track downloaded: track_id={track_id} format_id={format_id} path={} resumed={resumed}",
+        path.display()
     );
 
     if let Some(cfg) = config {
@@ -180,13 +172,13 @@ pub async fn download_track(
 
 #[cfg(test)]
 mod tests {
-    use std::fs::write;
-
-    use {
-        anyhow::{Result, anyhow, ensure},
-        tempfile::TempDir,
-        tokio::runtime::Runtime,
+    use std::{
+        env::temp_dir,
+        fs::{create_dir_all, remove_dir_all, write},
+        path::PathBuf,
     };
+
+    use tokio::runtime::Runtime;
 
     use crate::{
         api::{
@@ -196,88 +188,131 @@ mod tests {
             },
             dev_server::{MockServer, make_service},
         },
-        assert_empty_search_test,
+        errors::{
+            QobuzApiError::{self, UnexpectedApiResponseError},
+            diagnostics::require,
+        },
     };
 
+    fn test_dir(name: &str) -> Result<PathBuf, QobuzApiError> {
+        let dir = temp_dir().join(format!("qobuz-tracks-{name}"));
+        drop(remove_dir_all(&dir));
+        create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
     #[test]
-    fn search_tracks_deserializes_results() -> Result<()> {
+    fn search_tracks_deserializes_results() -> Result<(), QobuzApiError> {
         let body = r#"{"tracks":{"items":[{"id":1,"title":"So What"}],"total":1}}"#;
         let server = MockServer::start(200, body)?;
         let service = make_service(&server.base_url())?;
         let rt = Runtime::new()?;
         let result = rt.block_on(search_tracks(&service, "So What", Some(5), None))?;
-        let items = result.items.ok_or_else(|| anyhow!("no items"))?;
-        ensure!(items.len() == 1);
-        ensure!(items.first().and_then(|i| i.title.as_deref()) == Some("So What"));
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: "search_tracks_deserializes_results missing items".into(),
+            status: None,
+        })?;
+        require(items.len() == 1, "expected one track".into())?;
+        require(
+            items.first().and_then(|i| i.title.as_deref()) == Some("So What"),
+            format!("unexpected track title: {items:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn search_tracks_empty_results() -> Result<()> {
-        assert_empty_search_test!(
-            search_tracks,
-            "Nothing",
-            r#"{"tracks":{"items":[],"total":0}}"#
-        );
+    fn search_tracks_empty_results() -> Result<(), QobuzApiError> {
+        let body = r#"{"tracks":{"items":[],"total":0}}"#;
+        let server = MockServer::start(200, body)?;
+        let service = make_service(&server.base_url())?;
+        let rt = Runtime::new()?;
+        let result = rt.block_on(search_tracks(&service, "Nothing", None, None))?;
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: "search_tracks_empty_results missing items".into(),
+            status: None,
+        })?;
+        require(items.is_empty(), "expected empty search results".into())?;
         Ok(())
     }
 
     #[test]
-    fn get_track_by_id() -> Result<()> {
+    fn get_track_by_id() -> Result<(), QobuzApiError> {
         let body = r#"{"id":42,"title":"Blue in Green"}"#;
         let server = MockServer::start(200, body)?;
         let service = make_service(&server.base_url())?;
         let rt = Runtime::new()?;
         let track = rt.block_on(get_track(&service, 42))?;
-        ensure!(track.title.as_deref() == Some("Blue in Green"));
+        require(
+            track.title.as_deref() == Some("Blue in Green"),
+            format!("unexpected track title: {:?}", track.title),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn search_tracks_error_response() -> Result<()> {
+    fn search_tracks_error_response() -> Result<(), QobuzApiError> {
         let body = r#"{"status":"error","code":500,"message":"Server error"}"#;
         let server = MockServer::start(500, body)?;
         let service = make_service(&server.base_url())?;
         let rt = Runtime::new()?;
         let result = rt.block_on(search_tracks(&service, "fail", None, None));
-        ensure!(result.is_err());
+        require(
+            result.is_err(),
+            format!("expected error response: {result:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn get_track_not_found() -> Result<()> {
+    fn get_track_not_found() -> Result<(), QobuzApiError> {
         let body = r#"{"status":"error","code":404,"message":"Track not found"}"#;
         let server = MockServer::start(404, body)?;
         let service = make_service(&server.base_url())?;
         let rt = Runtime::new()?;
         let result = rt.block_on(get_track(&service, 99999));
-        ensure!(result.is_err());
+        require(
+            result.is_err(),
+            format!("expected not-found error: {result:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn detect_partial_file_returns_none_for_missing() -> Result<()> {
-        let dir = TempDir::new()?;
-        let path = dir.path().join("nonexistent.flac");
-        ensure!(detect_partial_file(&path).is_none());
+    fn detect_partial_file_returns_none_for_missing() -> Result<(), QobuzApiError> {
+        let dir = test_dir("missing")?;
+        let path = dir.join("nonexistent.flac");
+        require(
+            detect_partial_file(&path).is_none(),
+            "missing file should yield None".into(),
+        )?;
+        drop(remove_dir_all(&dir));
         Ok(())
     }
 
     #[test]
-    fn detect_partial_file_returns_size_for_existing() -> Result<()> {
-        let dir = TempDir::new()?;
-        let path = dir.path().join("partial.flac");
+    fn detect_partial_file_returns_size_for_existing() -> Result<(), QobuzApiError> {
+        let dir = test_dir("existing")?;
+        let path = dir.join("partial.flac");
         write(&path, b"hello world")?;
-        ensure!(detect_partial_file(&path) == Some(11));
+        let size = detect_partial_file(&path);
+        require(
+            size == Some(11),
+            format!("partial file should report its size: {size:?}"),
+        )?;
+        drop(remove_dir_all(&dir));
         Ok(())
     }
 
     #[test]
-    fn detect_partial_file_returns_none_for_empty() -> Result<()> {
-        let dir = TempDir::new()?;
-        let path = dir.path().join("empty.flac");
+    fn detect_partial_file_returns_none_for_empty() -> Result<(), QobuzApiError> {
+        let dir = test_dir("empty")?;
+        let path = dir.join("empty.flac");
         write(&path, b"")?;
-        ensure!(detect_partial_file(&path).is_none());
+        require(
+            detect_partial_file(&path).is_none(),
+            "empty file should yield None".into(),
+        )?;
+        drop(remove_dir_all(&dir));
         Ok(())
     }
 }

@@ -15,46 +15,47 @@
 
 #[cfg(test)]
 mod tests {
+    use qobuz_api::errors::QobuzApiError::{self, UnexpectedApiResponseError};
+
     use crate::{
-        create_authenticated_service, get_test_keywords, init_logging, test_support_imports,
+        create_authenticated_service, get_test_keywords, init_logging, require,
+        test_support_imports,
     };
 
     test_support_imports!();
 
     fn log_albums(label: &str, items: &[Box<Album>]) {
-        info!(label, count = items.len(), "Search completed");
+        println!("{label}: {} result(s)", items.len());
         for (i, a) in items.iter().take(5).enumerate() {
             let artist = a
                 .artist
                 .as_ref()
                 .and_then(|a| a.name.as_deref())
                 .unwrap_or("?");
-            info!(
-                index = i.saturating_add(1),
-                title = a.title.as_deref().unwrap_or("?"),
-                artist,
-                "Search result"
+            println!(
+                "  {}. {} - {artist}",
+                i.saturating_add(1),
+                a.title.as_deref().unwrap_or("?")
             );
         }
     }
 
     fn log_artists(label: &str, items: &[Box<Artist>]) {
-        info!(label, count = items.len(), "Search completed");
+        println!("{label}: {} result(s)", items.len());
         for (i, a) in items.iter().take(5).enumerate() {
             let albums = a
                 .albums_count
                 .map_or_else(|| "?".to_string(), |c| c.to_string());
-            info!(
-                index = i.saturating_add(1),
-                name = a.name.as_deref().unwrap_or("?"),
-                albums,
-                "Search result"
+            println!(
+                "  {}. {} ({albums} albums)",
+                i.saturating_add(1),
+                a.name.as_deref().unwrap_or("?")
             );
         }
     }
 
     fn log_tracks(label: &str, items: &[Box<Track>]) {
-        info!(label, count = items.len(), "Search completed");
+        println!("{label}: {} result(s)", items.len());
         for (i, t) in items.iter().take(5).enumerate() {
             let album = t
                 .album
@@ -66,83 +67,62 @@ mod tests {
                 .as_ref()
                 .and_then(|p| p.name.as_deref())
                 .unwrap_or("?");
-            info!(
-                index = i.saturating_add(1),
-                title = t.title.as_deref().unwrap_or("?"),
-                artist,
-                album,
-                "Search result"
+            println!(
+                "  {}. {} - {artist} ({album})",
+                i.saturating_add(1),
+                t.title.as_deref().unwrap_or("?")
             );
         }
     }
 
     fn log_playlists(label: &str, items: &[Box<Playlist>]) {
-        info!(label, count = items.len(), "Search completed");
+        println!("{label}: {} result(s)", items.len());
         for (i, p) in items.iter().take(5).enumerate() {
             let count = p
                 .tracks_count
                 .map_or_else(|| "?".to_string(), |c| c.to_string());
-            info!(
-                index = i.saturating_add(1),
-                name = p.name.as_deref().unwrap_or("?"),
-                count,
-                "Search result"
+            println!(
+                "  {}. {} ({count} tracks)",
+                i.saturating_add(1),
+                p.name.as_deref().unwrap_or("?")
             );
         }
     }
 
-    fn validate_album_results(items: &[Box<Album>], query: &str) -> Result<()> {
-        ensure!(
+    fn validate_album_results(items: &[Box<Album>], query: &str) {
+        assert!(
             !items.is_empty(),
             "search_albums should return at least one album for '{query}'"
         );
 
-        ensure!(
+        assert!(
             items.iter().any(|a| a.title.is_some()),
-            "At least one album should have a title, got: {:?}",
-            items
-                .iter()
-                .filter_map(|a| a.title.as_deref())
-                .collect::<Vec<_>>()
+            "At least one album should have a title"
         );
-
-        Ok(())
     }
 
-    fn validate_artist_results(items: &[Box<Artist>], query: &str) -> Result<()> {
-        ensure!(
+    fn validate_artist_results(items: &[Box<Artist>], query: &str) {
+        assert!(
             !items.is_empty(),
             "search_artists should return artists for '{query}'"
         );
 
-        ensure!(
+        assert!(
             items.iter().any(|a| a.name.is_some()),
-            "At least one artist should have a name, got: {:?}",
-            items
-                .iter()
-                .filter_map(|a| a.name.as_deref())
-                .collect::<Vec<_>>()
+            "At least one artist should have a name"
         );
-
-        Ok(())
     }
 
-    fn validate_track_results(items: &[Box<Track>], query: &str) -> Result<()> {
-        ensure!(
+    fn validate_track_results(items: &[Box<Track>], query: &str) {
+        assert!(
             !items.is_empty(),
             "search_tracks should return tracks for '{query}'"
         );
 
-        ensure!(
+        assert!(
             items.iter().any(|t| t.title.is_some()),
-            "At least one track should have a title, got: {:?}",
-            items
-                .iter()
-                .filter_map(|t| t.title.as_deref())
-                .collect::<Vec<_>>()
+            "At least one track should have a title"
         );
-
-        Ok(())
     }
 
     #[test]
@@ -151,195 +131,193 @@ mod tests {
     }
 
     #[test]
-    fn live_search_albums_query_1() -> Result<()> {
+    fn live_search_albums_query_1() -> Result<(), QobuzApiError> {
         let kw = get_test_keywords();
         let service = create_authenticated_service()?;
-
         let result = service.search_albums(&kw.album_query_1, Some(5), None)?;
-        let items = result
-            .items
-            .ok_or_else(|| anyhow!("search_albums returned no items for '{}'", kw.album_query_1))?;
-
-        validate_album_results(&items, &kw.album_query_1)?;
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: format!("search_albums returned no items for '{}'", kw.album_query_1),
+            status: None,
+        })?;
+        validate_album_results(&items, &kw.album_query_1);
         log_albums(&format!("Albums for '{}'", kw.album_query_1), &items);
         Ok(())
     }
 
     #[test]
-    fn live_search_albums_query_2() -> Result<()> {
+    fn live_search_albums_query_2() -> Result<(), QobuzApiError> {
         let kw = get_test_keywords();
         let service = create_authenticated_service()?;
-
         let result = service.search_albums(&kw.album_query_2, Some(5), None)?;
-        let items = result
-            .items
-            .ok_or_else(|| anyhow!("search_albums returned no items for '{}'", kw.album_query_2))?;
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: format!("search_albums returned no items for '{}'", kw.album_query_2),
+            status: None,
+        })?;
+        validate_album_results(&items, &kw.album_query_2);
 
-        validate_album_results(&items, &kw.album_query_2)?;
-
-        let first = items
-            .first()
-            .ok_or_else(|| anyhow!("empty album results for '{}'", kw.album_query_2))?;
-
-        ensure!(first.title.is_some(), "Album should have a title");
-        ensure!(first.artist.is_some(), "Album should have artist metadata");
-
-        ensure!(
+        let query = &kw.album_query_2;
+        let first = items.first().ok_or_else(|| UnexpectedApiResponseError {
+            message: format!("empty album results for '{query}'"),
+            status: None,
+        })?;
+        require(first.title.is_some(), "Album should have a title".into())?;
+        require(
+            first.artist.is_some(),
+            "Album should have artist metadata".into(),
+        )?;
+        require(
             first
                 .artist
                 .as_ref()
                 .and_then(|a| a.name.as_deref())
                 .is_some(),
-            "Album artist should have a name, got: {:?}",
-            first.artist.as_ref().and_then(|a| a.name.as_deref())
-        );
+            "Album artist should have a name".into(),
+        )?;
 
         log_albums(&format!("Albums for '{}'", kw.album_query_2), &items);
         Ok(())
     }
 
     #[test]
-    fn live_search_artists_query_1() -> Result<()> {
+    fn live_search_artists_query_1() -> Result<(), QobuzApiError> {
         let kw = get_test_keywords();
         let service = create_authenticated_service()?;
-
         let result = service.search_artists(&kw.artist_query_1, Some(5), None)?;
-        let items = result.items.ok_or_else(|| {
-            anyhow!(
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: format!(
                 "search_artists returned no items for '{}'",
                 kw.artist_query_1
-            )
+            ),
+            status: None,
         })?;
-
-        validate_artist_results(&items, &kw.artist_query_1)?;
+        validate_artist_results(&items, &kw.artist_query_1);
         log_artists(&format!("Artists for '{}'", kw.artist_query_1), &items);
         Ok(())
     }
 
     #[test]
-    fn live_search_artists_query_2() -> Result<()> {
+    fn live_search_artists_query_2() -> Result<(), QobuzApiError> {
         let kw = get_test_keywords();
         let service = create_authenticated_service()?;
-
         let result = service.search_artists(&kw.artist_query_2, Some(5), None)?;
-        let items = result.items.ok_or_else(|| {
-            anyhow!(
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: format!(
                 "search_artists returned no items for '{}'",
                 kw.artist_query_2
-            )
+            ),
+            status: None,
         })?;
-
-        validate_artist_results(&items, &kw.artist_query_2)?;
+        validate_artist_results(&items, &kw.artist_query_2);
         log_artists(&format!("Artists for '{}'", kw.artist_query_2), &items);
         Ok(())
     }
 
     #[test]
-    fn live_search_tracks_query_1() -> Result<()> {
+    fn live_search_tracks_query_1() -> Result<(), QobuzApiError> {
         let kw = get_test_keywords();
         let service = create_authenticated_service()?;
-
         let result = service.search_tracks(&kw.track_query_1, Some(5), None)?;
-        let items = result
-            .items
-            .ok_or_else(|| anyhow!("search_tracks returned no items for '{}'", kw.track_query_1))?;
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: format!("search_tracks returned no items for '{}'", kw.track_query_1),
+            status: None,
+        })?;
+        validate_track_results(&items, &kw.track_query_1);
 
-        validate_track_results(&items, &kw.track_query_1)?;
-
-        let first = items
-            .first()
-            .ok_or_else(|| anyhow!("empty track results for '{}'", kw.track_query_1))?;
-
-        ensure!(first.title.is_some(), "Track should have a title");
-        ensure!(first.album.is_some(), "Track should have album metadata");
+        let query = &kw.track_query_1;
+        let first = items.first().ok_or_else(|| UnexpectedApiResponseError {
+            message: format!("empty track results for '{query}'"),
+            status: None,
+        })?;
+        require(first.title.is_some(), "Track should have a title".into())?;
+        require(
+            first.album.is_some(),
+            "Track should have album metadata".into(),
+        )?;
 
         log_tracks(&format!("Tracks for '{}'", kw.track_query_1), &items);
         Ok(())
     }
 
     #[test]
-    fn live_search_tracks_query_2() -> Result<()> {
+    fn live_search_tracks_query_2() -> Result<(), QobuzApiError> {
         let kw = get_test_keywords();
         let service = create_authenticated_service()?;
-
         let result = service.search_tracks(&kw.track_query_2, Some(5), None)?;
-        let items = result
-            .items
-            .ok_or_else(|| anyhow!("search_tracks returned no items for '{}'", kw.track_query_2))?;
-
-        validate_track_results(&items, &kw.track_query_2)?;
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: format!("search_tracks returned no items for '{}'", kw.track_query_2),
+            status: None,
+        })?;
+        validate_track_results(&items, &kw.track_query_2);
         log_tracks(&format!("Tracks for '{}'", kw.track_query_2), &items);
         Ok(())
     }
 
     #[test]
-    fn live_search_playlists_query_1() -> Result<()> {
+    fn live_search_playlists_query_1() -> Result<(), QobuzApiError> {
         let kw = get_test_keywords();
         let service = create_authenticated_service()?;
-
         let result = service.search_playlists(&kw.playlist_query_1, Some(5), None)?;
-
-        let items = result.items.as_ref().ok_or_else(|| {
-            anyhow!(
-                "search_playlists returned no items for '{}'",
-                kw.playlist_query_1
-            )
-        })?;
-
-        ensure!(
+        let items = result
+            .items
+            .as_ref()
+            .ok_or_else(|| UnexpectedApiResponseError {
+                message: format!(
+                    "search_playlists returned no items for '{}'",
+                    kw.playlist_query_1
+                ),
+                status: None,
+            })?;
+        require(
             !items.is_empty(),
-            "search_playlists should return playlists for '{}'",
-            kw.playlist_query_1
-        );
-
-        ensure!(
+            format!(
+                "search_playlists should return playlists for '{}'",
+                kw.playlist_query_1
+            ),
+        )?;
+        require(
             items.iter().any(|p| p.name.is_some()),
-            "At least one playlist should have a name, got: {:?}",
-            items
-                .iter()
-                .filter_map(|p| p.name.as_deref())
-                .collect::<Vec<_>>()
-        );
+            "At least one playlist should have a name".into(),
+        )?;
 
         log_playlists(&format!("Playlists for '{}'", kw.playlist_query_1), items);
         Ok(())
     }
 
     #[test]
-    fn live_search_catalog() -> Result<()> {
+    fn live_search_catalog() -> Result<(), QobuzApiError> {
         let kw = get_test_keywords();
         let service = create_authenticated_service()?;
-
         let result = service.search_catalog(&kw.catalog_query, Some(3), None)?;
 
         let albums = result.albums.and_then(|a| a.items).unwrap_or_default();
         let artists = result.artists.and_then(|a| a.items).unwrap_or_default();
         let tracks = result.tracks.and_then(|t| t.items).unwrap_or_default();
 
-        ensure!(
+        require(
             !albums.is_empty(),
-            "catalog search for '{}' should return albums",
-            kw.catalog_query
-        );
-        ensure!(
+            format!(
+                "catalog search for '{}' should return albums",
+                kw.catalog_query
+            ),
+        )?;
+        require(
             !artists.is_empty(),
-            "catalog search for '{}' should return artists",
-            kw.catalog_query
-        );
-        ensure!(
+            format!(
+                "catalog search for '{}' should return artists",
+                kw.catalog_query
+            ),
+        )?;
+        require(
             !tracks.is_empty(),
-            "catalog search for '{}' should return tracks",
-            kw.catalog_query
-        );
-
-        ensure!(
+            format!(
+                "catalog search for '{}' should return tracks",
+                kw.catalog_query
+            ),
+        )?;
+        require(
             artists.iter().any(|a| a.name.is_some()),
-            "At least one artist should have a name, got: {:?}",
-            artists
-                .iter()
-                .filter_map(|a| a.name.as_deref())
-                .collect::<Vec<_>>()
-        );
+            "At least one artist should have a name".into(),
+        )?;
 
         log_albums("Albums", &albums);
         log_artists("Artists", &artists);
@@ -348,24 +326,27 @@ mod tests {
     }
 
     #[test]
-    fn live_search_albums_pagination() -> Result<()> {
+    fn live_search_albums_pagination() -> Result<(), QobuzApiError> {
         let kw = get_test_keywords();
         let service = create_authenticated_service()?;
-
         let result = service.search_albums(&kw.pagination_query, Some(2), None)?;
-
-        let items = result.items.as_ref().ok_or_else(|| {
-            anyhow!(
-                "search_albums returned no items for '{}'",
-                kw.pagination_query
-            )
-        })?;
-
-        ensure!(
+        let items = result
+            .items
+            .as_ref()
+            .ok_or_else(|| UnexpectedApiResponseError {
+                message: format!(
+                    "search_albums returned no items for '{}'",
+                    kw.pagination_query
+                ),
+                status: None,
+            })?;
+        require(
             items.len() <= 2,
-            "search_albums with limit=2 should return at most 2 items, got {}",
-            items.len()
-        );
+            format!(
+                "search_albums with limit=2 should return at most 2 items, got {}",
+                items.len()
+            ),
+        )?;
 
         log_albums(
             &format!("Albums for '{}' (limit=2)", kw.pagination_query),

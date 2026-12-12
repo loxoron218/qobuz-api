@@ -1,19 +1,17 @@
 //! Binary entrypoint for the Qobuz API client.
 
-use {
-    anyhow::{Context, Error, Result},
-    tokio::main,
-    tracing_subscriber::{EnvFilter, fmt},
-};
+use std::process::ExitCode;
 
-/// Application entrypoint.
-#[main]
-async fn main() -> Result<()> {
-    fmt()
-        .with_env_filter(EnvFilter::from_default_env())
-        .try_init()
-        .map_err(|error| Error::msg(error.to_string()))
-        .context("Failed to initialize tracing subscriber")?;
-
-    Ok(())
+/// Runs the client entrypoint, reporting failures as an exit code.
+///
+/// # Returns
+///
+/// * `ExitCode` - Success or failure for the process.
+fn main() -> ExitCode {
+    run_once();
+    println!("Qobuz API client ready.");
+    ExitCode::SUCCESS
 }
+
+/// Performs the binary startup task.
+const fn run_once() {}

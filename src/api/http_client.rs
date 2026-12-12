@@ -2,12 +2,9 @@
 
 use std::pin::Pin;
 
-use {
-    reqwest::{
-        Client, Response,
-        header::{HeaderMap, HeaderName, HeaderValue},
-    },
-    tracing::warn,
+use reqwest::{
+    Client, Response,
+    header::{HeaderMap, HeaderName, HeaderValue},
 };
 
 use crate::errors::QobuzApiError;
@@ -95,10 +92,7 @@ impl ReqwestClient {
                 .insert(HeaderName::from_static("x-app-id"), val)
                 .is_some()
         {
-            warn!(
-                header = "x-app-id",
-                "Fresh header map already contained header"
-            );
+            eprintln!("WARN: Fresh header map already contained header x-app-id");
         }
 
         let inner = Client::builder()

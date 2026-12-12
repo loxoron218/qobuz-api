@@ -37,6 +37,7 @@ where
         return from_str::<T>(&body).map_err(|e| ApiResponseParseError {
             content: truncate(&body, 500),
             source_info: Some(format!("{e}")),
+            status: Some(status.as_u16()),
         });
     }
 
@@ -52,6 +53,7 @@ where
             return Err(ResourceNotFoundError {
                 resource_type: endpoint.trim_start_matches('/').to_string(),
                 resource_id: message.to_string(),
+                status: Some(status.as_u16()),
             });
         }
 

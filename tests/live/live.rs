@@ -18,23 +18,19 @@ use std::{
     sync::OnceLock,
 };
 
-use {
-    anyhow::{Result, anyhow, bail},
-    tracing::{Level, warn},
-    tracing_subscriber::{EnvFilter, fmt},
+use qobuz_api::{
+    api::service_state::QobuzApiService,
+    credentials::parse_env_file,
+    errors::{
+        CredentialStage::EnvFile,
+        QobuzApiError::{self, CredentialsError, UnexpectedApiResponseError},
+    },
 };
-
-use qobuz_api::{api::service_state::QobuzApiService, credentials::parse_env_file};
 
 /// Test support imports macro for integration tests.
 #[macro_export]
 macro_rules! test_support_imports {
     () => {
-        use {
-            anyhow::{Result, anyhow, ensure},
-            tracing::info,
-        };
-
         use qobuz_api::api::content::records::{Album, Artist, Playlist, Track};
     };
 }
@@ -42,7 +38,7 @@ macro_rules! test_support_imports {
 /// Parsed `.env` file contents, cached for the lifetime of the process.
 static ENV_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
 
-/// Global logging guard, ensures tracing subscriber is initialized exactly once.
+/// Global logging guard, ensures logging is initialized exactly once.
 static LOG_GUARD: OnceLock<()> = OnceLock::new();
 
 /// Search keywords for search tests, initialized once from environment variables.
@@ -126,7 +122,7 @@ pub fn load_env_file() -> &'static HashMap<String, String> {
         match parse_env_file(env_path) {
             Ok(pairs) => pairs.into_iter().collect(),
             Err(e) => {
-                warn!(error = %e, "Failed to load .env");
+                eprintln!("ERROR: Failed to load .env: {e}");
                 HashMap::new()
             }
         }
@@ -143,18 +139,51 @@ fn env_var_or(map: &HashMap<String, String>, key: &str, default: &str) -> String
 }
 
 /// Loads and caches the `.env` file at `path`, returning an error on I/O failure.
-fn load_env_file_at(path: &Path) -> Result<HashMap<String, String>> {
+///
+/// # Arguments
+///
+/// * `path` - Path to the `.env` file.
+///
+/// # Returns
+///
+/// The parsed `.env` map.
+fn load_env_file_at(path: &Path) -> Result<HashMap<String, String>, QobuzApiError> {
     parse_env_file(path)
         .map(|pairs| pairs.into_iter().collect())
-        .map_err(|e| anyhow!("Failed to parse .env: {e}"))
+        .map_err(|e| CredentialsError {
+            message: format!("Failed to parse .env: {e}"),
+            stage: EnvFile,
+        })
+}
+
+/// Checks a live-test precondition, producing a typed error on failure.
+///
+/// # Arguments
+///
+/// * `condition` - Precondition that must be true to continue.
+/// * `message` - Context describing what was expected when `condition` is false.
+///
+/// # Returns
+///
+/// `Ok(())` if `condition` is true, otherwise `Err` with the given context.
+///
+/// # Errors
+///
+/// Fails with `UnexpectedApiResponseError` carrying `message` if `condition` is false.
+pub fn require(condition: bool, message: String) -> Result<(), QobuzApiError> {
+    if !condition {
+        return Err(UnexpectedApiResponseError {
+            message,
+            status: None,
+        });
+    }
+    Ok(())
 }
 
 /// Initializes logging for tests.
 pub fn init_logging() {
     let () = LOG_GUARD.get_or_init(|| {
-        fmt()
-            .with_env_filter(EnvFilter::from_default_env().add_directive(Level::INFO.into()))
-            .init();
+        println!("live test logging initialized");
     });
 }
 
@@ -168,16 +197,18 @@ pub fn init_logging() {
 ///
 /// # Errors
 ///
-/// Returns an error if no `.env` file exists or no valid credential pair is found.
-pub fn ensure_env_credentials() -> Result<HashMap<String, String>> {
+/// Returns a `QobuzApiError` if no `.env` file exists or no valid credential pair is found.
+pub fn ensure_env_credentials() -> Result<HashMap<String, String>, QobuzApiError> {
     let env_path = Path::new(".env");
 
     if !env_path.exists() {
-        bail!(
-            "No .env file found. Copy .env.example to .env and fill in your Qobuz \
-             credentials.\nSet either QOBUZ_EMAIL + QOBUZ_PASSWORD or QOBUZ_USER_ID + \
-             QOBUZ_USER_AUTH_TOKEN."
-        );
+        return Err(CredentialsError {
+            message: "No .env file found. Copy .env.example to .env and fill in your Qobuz \
+                      credentials. Set either QOBUZ_EMAIL + QOBUZ_PASSWORD or QOBUZ_USER_ID + \
+                      QOBUZ_USER_AUTH_TOKEN."
+                .to_string(),
+            stage: EnvFile,
+        });
     }
 
     let env_map = load_env_file_at(env_path)?;
@@ -194,14 +225,19 @@ pub fn ensure_env_credentials() -> Result<HashMap<String, String>> {
     let has_token_auth = user_id.is_some() && user_auth_token.is_some();
 
     if !has_email_auth && !has_token_auth {
-        bail!(
-            "No user credentials in .env. Provide one of:\n- QOBUZ_EMAIL (or QOBUZ_USERNAME) + \
-             QOBUZ_PASSWORD\n- QOBUZ_USER_ID + QOBUZ_USER_AUTH_TOKEN"
-        );
+        return Err(CredentialsError {
+            message: "No user credentials in .env. Provide one of: QOBUZ_EMAIL (or \
+                      QOBUZ_USERNAME) + QOBUZ_PASSWORD or QOBUZ_USER_ID + QOBUZ_USER_AUTH_TOKEN"
+                .to_string(),
+            stage: EnvFile,
+        });
     }
 
     if email.is_some() && password.is_none() {
-        bail!("QOBUZ_EMAIL is set but QOBUZ_PASSWORD is missing in .env");
+        return Err(CredentialsError {
+            message: "QOBUZ_EMAIL is set but QOBUZ_PASSWORD is missing in .env".to_string(),
+            stage: EnvFile,
+        });
     }
 
     Ok(env_map)
@@ -215,14 +251,11 @@ pub fn ensure_env_credentials() -> Result<HashMap<String, String>> {
 ///
 /// # Errors
 ///
-/// Returns an error if credentials are missing or authentication fails.
-pub fn create_authenticated_service() -> Result<QobuzApiService> {
+/// Returns a `QobuzApiError` if credentials are missing or authentication fails.
+pub fn create_authenticated_service() -> Result<QobuzApiService, QobuzApiError> {
     let env_map = ensure_env_credentials()?;
 
-    let mut service =
-        QobuzApiService::new().map_err(|e| anyhow!("Failed to create service: {e}"))?;
-    service
-        .authenticate_with_env_from(|key| env_map.get(key).cloned().ok_or(NotPresent))
-        .map_err(|e| anyhow!("Authentication failed: {e}"))?;
+    let mut service = QobuzApiService::new()?;
+    service.authenticate_with_env_from(|key| env_map.get(key).cloned().ok_or(NotPresent))?;
     Ok(service)
 }

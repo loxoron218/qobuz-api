@@ -33,47 +33,42 @@ pub fn sanitize_filename(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::{Result, ensure};
-
     use crate::sanitize::sanitize_filename;
 
     #[test]
-    fn sanitize_replaces_invalid_characters() -> Result<()> {
-        ensure!(sanitize_filename("hello/world") == "hello_world");
-        ensure!(sanitize_filename("a:b*c?d") == "a_b_c_d");
-        Ok(())
+    fn sanitize_replaces_invalid_characters() {
+        assert_eq!(sanitize_filename("hello/world"), "hello_world");
+        assert_eq!(sanitize_filename("a:b*c?d"), "a_b_c_d");
     }
 
     #[test]
-    fn sanitize_handles_windows_invalid_chars() -> Result<()> {
-        ensure!(sanitize_filename("file<>|.txt") == "file___.txt");
-        Ok(())
+    fn sanitize_handles_windows_invalid_chars() {
+        assert_eq!(sanitize_filename("file<>|.txt"), "file___.txt");
     }
 
     #[test]
-    fn sanitize_strips_control_characters() -> Result<()> {
-        ensure!(sanitize_filename("hello\tworld\n") == "hello_world_");
-        Ok(())
+    fn sanitize_strips_control_characters() {
+        assert_eq!(sanitize_filename("hello\tworld\n"), "hello_world_");
     }
 
     #[test]
-    fn sanitize_trims_whitespace_and_dots() -> Result<()> {
-        ensure!(sanitize_filename("  ..hello..  ") == "hello");
-        Ok(())
+    fn sanitize_trims_whitespace_and_dots() {
+        assert_eq!(sanitize_filename("  ..hello..  "), "hello");
     }
 
     #[test]
-    fn sanitize_returns_unnamed_for_empty_string() -> Result<()> {
-        ensure!(sanitize_filename("") == "unnamed");
-        ensure!(sanitize_filename("...") == "unnamed");
-        ensure!(sanitize_filename("   ") == "unnamed");
-        Ok(())
+    fn sanitize_returns_unnamed_for_empty_string() {
+        assert_eq!(sanitize_filename(""), "unnamed");
+        assert_eq!(sanitize_filename("..."), "unnamed");
+        assert_eq!(sanitize_filename("   "), "unnamed");
     }
 
     #[test]
-    fn sanitize_preserves_valid_filename() -> Result<()> {
-        ensure!(sanitize_filename("track 01 - Title.flac") == "track 01 - Title.flac");
-        ensure!(sanitize_filename("Album Name") == "Album Name");
-        Ok(())
+    fn sanitize_preserves_valid_filename() {
+        assert_eq!(
+            sanitize_filename("track 01 - Title.flac"),
+            "track 01 - Title.flac"
+        );
+        assert_eq!(sanitize_filename("Album Name"), "Album Name");
     }
 }

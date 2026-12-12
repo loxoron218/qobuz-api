@@ -13,7 +13,6 @@ use {
         io::AsyncWriteExt,
     },
     tokio_stream::StreamExt,
-    tracing::warn,
 };
 
 use crate::{
@@ -22,7 +21,10 @@ use crate::{
         requests::download_stream,
         service_state::QobuzApiService,
     },
-    errors::QobuzApiError::{self, Canceled, DownloadError, HttpError},
+    errors::{
+        DownloadStage::UrlResolve,
+        QobuzApiError::{self, Canceled, DownloadError, HttpError},
+    },
 };
 
 /// Maximum number of retry attempts on download network errors.
@@ -154,6 +156,7 @@ pub async fn attempt_download(
 
     let url = file_url.url.ok_or_else(|| DownloadError {
         message: format!("No download URL for track {track_id}"),
+        stage: UrlResolve,
     })?;
 
     let token = service.require_auth_token()?;
@@ -161,11 +164,12 @@ pub async fn attempt_download(
 
     let resumed = offset.is_some() && response.status().as_u16() == 206;
     if offset.is_some() && !resumed {
-        warn!(
-            track_id,
-            path = %path.display(),
-            "Server did not support Range request, re-downloading full file"
+        let message = format!(
+            "Server did not support Range request for track_id={track_id}, re-downloading full \
+             file: {}",
+            path.display()
         );
+        eprintln!("WARN: {message}");
     }
 
     write_response_to_file(response, path, resumed, cancel).await?;
@@ -195,14 +199,14 @@ pub fn is_retryable_network_error(err: &QobuzApiError) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicBool;
-
-    use {
-        anyhow::{Result, anyhow, ensure},
-        reqwest::Response,
-        tempfile::TempDir,
-        tokio::runtime::Runtime,
+    use std::{
+        env::temp_dir,
+        fs::{create_dir_all, remove_dir_all},
+        path::PathBuf,
+        sync::atomic::AtomicBool,
     };
+
+    use {reqwest::Response, tokio::runtime::Runtime};
 
     use crate::{
         api::{
@@ -217,11 +221,24 @@ mod tests {
             },
             dev_server::{MockServer, make_service, make_service_without_auth},
         },
-        errors::QobuzApiError::{AuthenticationError, Canceled, DownloadError},
+        errors::{
+            DownloadStage::Acquire,
+            QobuzApiError::{
+                self, AuthenticationError, Canceled, DownloadError, UnexpectedApiResponseError,
+            },
+            diagnostics::require,
+        },
         metadata::extractor::ComprehensiveMetadata,
     };
 
-    fn mock_stream_response() -> Result<(TempDir, Runtime, Response)> {
+    fn test_dir(name: &str) -> Result<PathBuf, QobuzApiError> {
+        let dir = temp_dir().join(format!("qobuz-persistence-{name}"));
+        drop(remove_dir_all(&dir));
+        create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    fn mock_stream_response() -> Result<(PathBuf, Runtime, Response), QobuzApiError> {
         let server = MockServer::start(200, "audio-bytes")?;
         let service = make_service(&server.base_url())?;
         let rt = Runtime::new()?;
@@ -230,98 +247,102 @@ mod tests {
             "token",
             None,
         ))?;
-        let dir = TempDir::new()?;
+        let dir = test_dir("stream")?;
         Ok((dir, rt, response))
     }
 
     #[test]
-    fn retry_constants_are_sensible() -> Result<()> {
-        ensure!(MAX_DOWNLOAD_RETRIES > 0, "retries should be positive");
-        ensure!(
-            DOWNLOAD_RETRY_BASE_DELAY_MS > 0,
-            "base delay should be positive"
-        );
+    fn retry_constants_are_sensible() -> Result<(), QobuzApiError> {
+        let retries = MAX_DOWNLOAD_RETRIES;
+        require(retries > 0, "retries should be positive".into())?;
+        let base_delay = DOWNLOAD_RETRY_BASE_DELAY_MS;
+        require(base_delay > 0, "base delay should be positive".into())?;
         Ok(())
     }
 
     #[test]
-    fn non_network_error_is_not_retryable() -> Result<()> {
+    fn non_network_error_is_not_retryable() -> Result<(), QobuzApiError> {
         let err = Canceled;
-        ensure!(
+        require(
             !is_retryable_network_error(&err),
-            "canceled should not retry"
-        );
+            "canceled should not retry".into(),
+        )?;
         let err = DownloadError {
             message: "boom".to_string(),
+            stage: Acquire,
         };
-        ensure!(
+        require(
             !is_retryable_network_error(&err),
-            "download should not retry"
-        );
+            "download should not retry".into(),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn file_url_requires_auth() -> Result<()> {
+    fn file_url_requires_auth() -> Result<(), QobuzApiError> {
         let server = MockServer::start(200, "{}")?;
         let service = make_service_without_auth(&server.base_url())?;
         let rt = Runtime::new()?;
         let result = rt.block_on(get_track_file_url(&service, 1, MP3_320));
-        ensure!(result.is_err(), "expected auth error");
-        let err = result.err().ok_or_else(|| anyhow!("expected error"))?;
-        ensure!(
-            matches!(err, AuthenticationError { .. }),
-            "expected AuthenticationError"
-        );
+        require(result.is_err(), format!("expected auth error: {result:?}"))?;
+        let Err(error) = result else {
+            return Err(UnexpectedApiResponseError {
+                message: "expected error".into(),
+                status: None,
+            });
+        };
+        require(
+            matches!(error, AuthenticationError { .. }),
+            format!("expected AuthenticationError: {error:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn write_response_to_file_saves_bytes() -> Result<()> {
+    fn write_response_to_file_saves_bytes() -> Result<(), QobuzApiError> {
         let (dir, rt, response) = mock_stream_response()?;
-        let path = dir.path().join("out.bin");
+        let path = dir.join("out.bin");
         rt.block_on(write_response_to_file(response, &path, false, None))?;
-        ensure!(path.exists(), "output file should exist");
+        require(path.exists(), "output file should exist".into())?;
+        drop(remove_dir_all(&dir));
         Ok(())
     }
 
     #[test]
-    fn save_track_to_disk_creates_file() -> Result<()> {
+    fn save_track_to_disk_creates_file() -> Result<(), QobuzApiError> {
         let (dir, rt, response) = mock_stream_response()?;
-        let path = rt.block_on(save_track_to_disk(
-            response,
-            7,
-            dir.path(),
-            MP3_320,
-            false,
-            None,
-        ))?;
-        ensure!(path.exists(), "saved file should exist");
+        let path = rt.block_on(save_track_to_disk(response, 7, &dir, MP3_320, false, None))?;
+        require(path.exists(), "saved file should exist".into())?;
+        drop(remove_dir_all(&dir));
         Ok(())
     }
 
     #[test]
-    fn fetch_cover_returns_none_without_url() -> Result<()> {
+    fn fetch_cover_returns_none_without_url() -> Result<(), QobuzApiError> {
         let server = MockServer::start(200, "{}")?;
         let service = make_service(&server.base_url())?;
         let meta = ComprehensiveMetadata::default();
         let rt = Runtime::new()?;
         let cover = rt.block_on(fetch_track_cover(&service, &meta, "token"));
-        ensure!(cover.is_none(), "expected no cover without URL");
+        require(cover.is_none(), "expected no cover without URL".into())?;
         Ok(())
     }
 
     #[test]
-    fn attempt_download_errors_without_url() -> Result<()> {
+    fn attempt_download_errors_without_url() -> Result<(), QobuzApiError> {
         let body = r#"{"track_id":1}"#;
         let server = MockServer::start(200, body)?;
         let service = make_service(&server.base_url())?;
-        let dir = TempDir::new()?;
-        let path = dir.path().join("track.mp3");
+        let dir = test_dir("no-url")?;
+        let path = dir.join("track.mp3");
         let rt = Runtime::new()?;
         let cancel: Option<&AtomicBool> = None;
         let result = rt.block_on(attempt_download(&service, 1, MP3_320, &path, cancel));
-        ensure!(result.is_err(), "expected error without URL");
+        require(
+            result.is_err(),
+            format!("expected error without URL: {result:?}"),
+        )?;
+        drop(remove_dir_all(&dir));
         Ok(())
     }
 }

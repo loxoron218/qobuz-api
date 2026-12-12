@@ -6,8 +6,6 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use tracing::info;
-
 use crate::{
     api::{
         content::{
@@ -15,7 +13,10 @@ use crate::{
         },
         service_state::QobuzApiService,
     },
-    errors::QobuzApiError::{self, DownloadError},
+    errors::{
+        DownloadStage::Playlist,
+        QobuzApiError::{self, DownloadError},
+    },
     metadata::config::MetadataConfig,
     sanitize::sanitize_filename,
 };
@@ -64,6 +65,7 @@ pub async fn download_playlist(
     if tracks.is_empty() {
         return Err(DownloadError {
             message: "No tracks in playlist".to_string(),
+            stage: Playlist,
         });
     }
 
@@ -89,10 +91,9 @@ pub async fn download_playlist(
         all_paths.push(path);
     }
 
-    info!(
-        playlist_id,
-        count = all_paths.len(),
-        "Playlist download complete"
+    println!(
+        "Playlist download complete: playlist_id={playlist_id} count={}",
+        all_paths.len()
     );
 
     Ok(all_paths)

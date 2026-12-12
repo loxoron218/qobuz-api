@@ -65,14 +65,15 @@ pub fn get_browse_ids() -> &'static BrowseIds {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::{Result, anyhow, ensure};
-
-    use qobuz_api::api::content::records::{Album, Artist, Playlist, Track};
+    use qobuz_api::{
+        api::content::records::{Album, Artist, Playlist, Track},
+        errors::QobuzApiError::{self, ResourceNotFoundError, UnexpectedApiResponseError},
+    };
 
     use crate::{
         acquisition::query::{get_album_by_query, get_artist_by_query},
         browse::get_browse_ids,
-        create_authenticated_service, init_logging,
+        create_authenticated_service, init_logging, require,
     };
 
     #[test]
@@ -81,213 +82,227 @@ mod tests {
     }
 
     #[test]
-    fn live_get_album_returns_real_data() -> Result<()> {
+    fn live_get_album_returns_real_data() -> Result<(), QobuzApiError> {
         let ids = get_browse_ids();
         let service = create_authenticated_service()?;
-
         let album = get_album_by_query(&service, &ids.album, None)?;
         let album_id = album
             .id
             .as_deref()
-            .ok_or_else(|| anyhow!("album missing ID"))?;
-
+            .ok_or_else(|| UnexpectedApiResponseError {
+                message: "live_get_album_returns_real_data missing album_id".into(),
+                status: None,
+            })?;
         let album: Album = service.get_album(album_id, None)?;
-
-        ensure!(
+        require(
             album.title.is_some(),
-            "get_album should return a title, got: {album:?}"
-        );
-        ensure!(album.id.is_some(), "get_album should return an ID");
-
+            format!("get_album should return a title, got: {album:?}"),
+        )?;
+        require(album.id.is_some(), "get_album should return an ID".into())?;
         Ok(())
     }
 
     #[test]
-    fn live_get_album_with_extra_track_ids() -> Result<()> {
+    fn live_get_album_with_extra_track_ids() -> Result<(), QobuzApiError> {
         let ids = get_browse_ids();
         let service = create_authenticated_service()?;
-
-        let album: Album = get_album_by_query(&service, &ids.album, Some("track_ids"))?;
-
-        ensure!(
-            album.track_ids.is_some(),
-            "get_album with extra=track_ids should return track_ids, got: {album:?}"
-        );
-
+        let album = get_album_by_query(&service, &ids.album, Some("track_ids"))?;
         let track_ids = album
             .track_ids
             .as_ref()
-            .ok_or_else(|| anyhow!("track_ids should be present"))?;
-        ensure!(
+            .ok_or_else(|| UnexpectedApiResponseError {
+                message: format!(
+                    "get_album with extra=track_ids should return track_ids, got: {album:?}"
+                ),
+                status: None,
+            })?;
+        require(
             !track_ids.is_empty(),
-            "album should have at least one track ID"
-        );
-
+            "album should have at least one track ID".into(),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn live_get_artist_returns_real_data() -> Result<()> {
+    fn live_get_artist_returns_real_data() -> Result<(), QobuzApiError> {
         let ids = get_browse_ids();
         let service = create_authenticated_service()?;
-
         let artist = get_artist_by_query(&service, &ids.artist, None)?;
-        let artist_id = artist.id.ok_or_else(|| anyhow!("artist missing ID"))?;
-
+        let artist_id = artist.id.ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_artist_returns_real_data missing artist_id".into(),
+            status: None,
+        })?;
         let artist: Artist = service.get_artist(artist_id, None)?;
-
-        ensure!(
+        require(
             artist.name.is_some(),
-            "get_artist should return a name, got: {artist:?}"
-        );
-
+            format!("get_artist should return a name, got: {artist:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn live_get_track_returns_real_data() -> Result<()> {
+    fn live_get_track_returns_real_data() -> Result<(), QobuzApiError> {
         let ids = get_browse_ids();
         let service = create_authenticated_service()?;
-
         let search = service.search_tracks(&ids.track, Some(1), None)?;
-        let items = search
-            .items
-            .ok_or_else(|| anyhow!("search_tracks returned no items for '{}'", ids.track))?;
-
-        let first = items
-            .first()
-            .ok_or_else(|| anyhow!("empty track results for '{}'", ids.track))?;
-
-        let track_id = first.id.ok_or_else(|| anyhow!("track missing ID"))?;
-
+        let items = search.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_track_returns_real_data missing items".into(),
+            status: None,
+        })?;
+        let first = items.first().ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_track_returns_real_data missing first".into(),
+            status: None,
+        })?;
+        let track_id = first.id.ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_track_returns_real_data missing track_id".into(),
+            status: None,
+        })?;
         let track: Track = service.get_track(track_id)?;
-
-        ensure!(
+        require(
             track.title.is_some(),
-            "get_track should return a title, got: {track:?}"
-        );
-        ensure!(track.duration.is_some(), "get_track should return duration");
-
+            format!("get_track should return a title, got: {track:?}"),
+        )?;
+        require(
+            track.duration.is_some(),
+            "get_track should return duration".into(),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn live_get_track_has_album_and_artist_metadata() -> Result<()> {
+    fn live_get_track_has_album_and_artist_metadata() -> Result<(), QobuzApiError> {
         let ids = get_browse_ids();
         let service = create_authenticated_service()?;
-
         let search = service.search_tracks(&ids.track, Some(5), None)?;
-        let items = search
-            .items
-            .ok_or_else(|| anyhow!("search_tracks returned no items"))?;
-
+        let items = search.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_track_has_album_and_artist_metadata missing items".into(),
+            status: None,
+        })?;
         let track_with_album = items
             .iter()
             .find(|t| t.album.is_some() && t.performer.is_some())
-            .ok_or_else(|| anyhow!("no track with album and performer metadata found"))?;
-
+            .ok_or_else(|| UnexpectedApiResponseError {
+                message: "live_get_track_has_album_and_artist_metadata missing track_with_album"
+                    .into(),
+                status: None,
+            })?;
         let track_id = track_with_album
             .id
-            .ok_or_else(|| anyhow!("track missing ID"))?;
-
+            .ok_or_else(|| UnexpectedApiResponseError {
+                message: "live_get_track_has_album_and_artist_metadata missing track_id".into(),
+                status: None,
+            })?;
         let track: Track = service.get_track(track_id)?;
-
-        ensure!(track.album.is_some(), "track should have album metadata");
-        ensure!(
+        require(
+            track.album.is_some(),
+            "track should have album metadata".into(),
+        )?;
+        require(
             track.performer.is_some(),
-            "track should have performer metadata"
-        );
-
+            "track should have performer metadata".into(),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn live_get_playlist_returns_real_data() -> Result<()> {
+    fn live_get_playlist_returns_real_data() -> Result<(), QobuzApiError> {
         let ids = get_browse_ids();
         let service = create_authenticated_service()?;
-
         let search = service.search_playlists(&ids.playlist, Some(1), None)?;
         let items = search
             .items
             .as_ref()
-            .ok_or_else(|| anyhow!("search_playlists returned no items for '{}'", ids.playlist))?;
-
-        let first = items
-            .first()
-            .ok_or_else(|| anyhow!("empty playlist results for '{}'", ids.playlist))?;
-
+            .ok_or_else(|| UnexpectedApiResponseError {
+                message: "live_get_playlist_returns_real_data missing items".into(),
+                status: None,
+            })?;
+        let first = items.first().ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_playlist_returns_real_data missing first".into(),
+            status: None,
+        })?;
         let playlist_id = first
             .id
             .as_deref()
-            .ok_or_else(|| anyhow!("playlist missing ID"))?;
-
+            .ok_or_else(|| UnexpectedApiResponseError {
+                message: "live_get_playlist_returns_real_data missing playlist_id".into(),
+                status: None,
+            })?;
         let playlist: Playlist = service.get_playlist(playlist_id, None)?;
-
-        ensure!(
+        require(
             playlist.name.is_some(),
-            "get_playlist should return a name, got: {playlist:?}"
-        );
-
+            format!("get_playlist should return a name, got: {playlist:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn live_get_release_list_returns_albums() -> Result<()> {
+    fn live_get_release_list_returns_albums() -> Result<(), QobuzApiError> {
         let ids = get_browse_ids();
         let service = create_authenticated_service()?;
-
         let search = service.search_artists(&ids.release_list_artist, Some(1), None)?;
-        let items = search.items.ok_or_else(|| {
-            anyhow!(
-                "search_artists returned no items for '{}'",
-                ids.release_list_artist
-            )
+        let items = search.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_release_list_returns_albums missing items".into(),
+            status: None,
         })?;
-
-        let first = items
-            .first()
-            .ok_or_else(|| anyhow!("empty artist results"))?;
-
-        let artist_id = first.id.ok_or_else(|| anyhow!("artist missing ID"))?;
-
+        let first = items.first().ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_release_list_returns_albums missing first".into(),
+            status: None,
+        })?;
+        let artist_id = first.id.ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_release_list_returns_albums missing artist_id".into(),
+            status: None,
+        })?;
         let releases = service.get_release_list(artist_id, Some(5), None)?;
-        let release_items = releases
-            .items
-            .ok_or_else(|| anyhow!("get_release_list returned no items"))?;
-
-        ensure!(
+        let release_items = releases.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_get_release_list_returns_albums missing release_items".into(),
+            status: None,
+        })?;
+        require(
             !release_items.is_empty(),
-            "get_release_list should return at least one album"
-        );
-
-        ensure!(
+            "get_release_list should return at least one album".into(),
+        )?;
+        require(
             release_items.iter().any(|a| a.title.is_some()),
-            "At least one release should have a title"
-        );
+            "At least one release should have a title".into(),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn live_browse_nonexistent_album_returns_error() -> Result<()> {
+    fn live_browse_nonexistent_album_returns_error() -> Result<(), QobuzApiError> {
         let service = create_authenticated_service()?;
-
         let result = service.get_album("999999999999", None);
-        ensure!(
+        require(
             result.is_err(),
-            "get_album with nonexistent ID should return error, got: {result:?}"
-        );
+            format!("get_album with nonexistent ID should return error, got: {result:?}"),
+        )?;
+        let error = result.err().ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_browse_nonexistent_album_returns_error expected error missing".into(),
+            status: None,
+        })?;
+        require(
+            matches!(error, ResourceNotFoundError { .. }),
+            format!("unexpected error variant: {error:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn live_browse_nonexistent_track_returns_error() -> Result<()> {
+    fn live_browse_nonexistent_track_returns_error() -> Result<(), QobuzApiError> {
         let service = create_authenticated_service()?;
-
         let result = service.get_track(999_999_999);
-        ensure!(
+        require(
             result.is_err(),
-            "get_track with nonexistent ID should return error, got: {result:?}"
-        );
+            format!("get_track with nonexistent ID should return error, got: {result:?}"),
+        )?;
+        let error = result.err().ok_or_else(|| UnexpectedApiResponseError {
+            message: "live_browse_nonexistent_track_returns_error expected error missing".into(),
+            status: None,
+        })?;
+        require(
+            matches!(error, ResourceNotFoundError { .. }),
+            format!("unexpected error variant: {error:?}"),
+        )?;
         Ok(())
     }
 }

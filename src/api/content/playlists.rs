@@ -64,21 +64,24 @@ pub async fn get_playlist(
 
 #[cfg(test)]
 mod tests {
-    use {
-        anyhow::{Result, anyhow, ensure},
-        tokio::runtime::Runtime,
-    };
+    use tokio::runtime::Runtime;
 
     use crate::{
-        api::content::{
-            playlists::{get_playlist, search_playlists},
-            records::{Playlist, PlaylistOwner, User},
+        api::{
+            content::{
+                playlists::{get_playlist, search_playlists},
+                records::{Playlist, PlaylistOwner, User},
+            },
+            dev_server::{MockServer, make_service},
         },
-        assert_empty_search_test, setup_test,
+        errors::{
+            QobuzApiError::{self, UnexpectedApiResponseError},
+            diagnostics::require,
+        },
     };
 
     #[test]
-    fn creator_name_prefers_display() -> Result<()> {
+    fn creator_name_prefers_display() -> Result<(), QobuzApiError> {
         let playlist = Playlist {
             id: None,
             name: None,
@@ -106,15 +109,19 @@ mod tests {
             created_at: None,
             updated_at: None,
         };
-        ensure!(
+        require(
             playlist.creator_name() == Some("Creator"),
-            "should prefer creator"
-        );
+            format!(
+                "should prefer creator: {:?} != {:?}",
+                playlist.creator_name(),
+                Some("Creator")
+            ),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn best_image_url_prefers_banner() -> Result<()> {
+    fn best_image_url_prefers_banner() -> Result<(), QobuzApiError> {
         let playlist = Playlist {
             id: None,
             name: None,
@@ -134,85 +141,126 @@ mod tests {
             created_at: None,
             updated_at: None,
         };
-        ensure!(
+        require(
             playlist.best_image_url(true).as_deref() == Some("large.jpg"),
-            "large should prefer banner"
-        );
-        ensure!(
+            format!(
+                "large should prefer banner: {:?} != {:?}",
+                playlist.best_image_url(true).as_deref(),
+                Some("large.jpg")
+            ),
+        )?;
+        require(
             playlist.best_image_url(false).as_deref() == Some("mini.jpg"),
-            "thumbnail should prefer mini"
-        );
+            format!(
+                "thumbnail should prefer mini: {:?} != {:?}",
+                playlist.best_image_url(false).as_deref(),
+                Some("mini.jpg")
+            ),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn search_playlists_deserializes_results() -> Result<()> {
-        setup_test!(
-            200,
-            r#"{"playlists":{"items":[{"id":"pl1","name":"Jazz Mix"}],"total":1}}"#,
-            server,
-            service,
-            rt
-        );
+    fn search_playlists_deserializes_results() -> Result<(), QobuzApiError> {
+        let body = r#"{"playlists":{"items":[{"id":"pl1","name":"Jazz Mix"}],"total":1}}"#;
+        let server = MockServer::start(200, body)?;
+        let service = make_service(&server.base_url())?;
+        let rt = Runtime::new()?;
         let result = rt.block_on(search_playlists(&service, "Jazz", Some(5), None))?;
-        let items = result.items.ok_or_else(|| anyhow!("no items"))?;
-        ensure!(items.len() == 1);
-        ensure!(items.first().and_then(|i| i.name.as_deref()) == Some("Jazz Mix"));
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: "search_playlists_deserializes_results missing items".into(),
+            status: None,
+        })?;
+        require(
+            items.len() == 1,
+            format!("expected one playlist: {:?} != {:?}", items.len(), 1),
+        )?;
+        require(
+            items.first().and_then(|i| i.name.as_deref()) == Some("Jazz Mix"),
+            format!(
+                "unexpected playlist name: {:?} != {:?}",
+                items.first().and_then(|i| i.name.as_deref()),
+                Some("Jazz Mix")
+            ),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn search_playlists_empty_results() -> Result<()> {
-        assert_empty_search_test!(
-            search_playlists,
-            "Nothing",
-            r#"{"playlists":{"items":[],"total":0}}"#
-        );
+    fn search_playlists_empty_results() -> Result<(), QobuzApiError> {
+        let body = r#"{"playlists":{"items":[],"total":0}}"#;
+        let server = MockServer::start(200, body)?;
+        let service = make_service(&server.base_url())?;
+        let rt = Runtime::new()?;
+        let result = rt.block_on(search_playlists(&service, "Nothing", None, None))?;
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: "search_playlists_empty_results missing items".into(),
+            status: None,
+        })?;
+        require(items.is_empty(), "expected empty search results".into())?;
         Ok(())
     }
 
     #[test]
-    fn get_playlist_by_id() -> Result<()> {
-        setup_test!(
-            200,
-            r#"{"id":"pl42","name":"My Playlist","tracks_count":10}"#,
-            server,
-            service,
-            rt
-        );
+    fn get_playlist_by_id() -> Result<(), QobuzApiError> {
+        let body = r#"{"id":"pl42","name":"My Playlist","tracks_count":10}"#;
+        let server = MockServer::start(200, body)?;
+        let service = make_service(&server.base_url())?;
+        let rt = Runtime::new()?;
         let playlist = rt.block_on(get_playlist(&service, "pl42", None))?;
-        ensure!(playlist.name.as_deref() == Some("My Playlist"));
+        require(
+            playlist.name.as_deref() == Some("My Playlist"),
+            format!(
+                "unexpected playlist name: {:?} != {:?}",
+                playlist.name.as_deref(),
+                Some("My Playlist")
+            ),
+        )?;
         let playlist = rt.block_on(get_playlist(&service, "pl42", Some("tracks")))?;
-        ensure!(playlist.name.as_deref() == Some("My Playlist"));
-        ensure!(playlist.tracks_count == Some(10));
+        require(
+            playlist.name.as_deref() == Some("My Playlist"),
+            format!(
+                "unexpected playlist name: {:?} != {:?}",
+                playlist.name.as_deref(),
+                Some("My Playlist")
+            ),
+        )?;
+        require(
+            playlist.tracks_count == Some(10),
+            format!(
+                "unexpected tracks count: {:?} != {:?}",
+                playlist.tracks_count,
+                Some(10)
+            ),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn search_playlists_error_response() -> Result<()> {
-        setup_test!(
-            401,
-            r#"{"status":"error","code":401,"message":"Unauthorized"}"#,
-            server,
-            service,
-            rt
-        );
+    fn search_playlists_error_response() -> Result<(), QobuzApiError> {
+        let body = r#"{"status":"error","code":401,"message":"Unauthorized"}"#;
+        let server = MockServer::start(401, body)?;
+        let service = make_service(&server.base_url())?;
+        let rt = Runtime::new()?;
         let result = rt.block_on(search_playlists(&service, "fail", None, None));
-        ensure!(result.is_err());
+        require(
+            result.is_err(),
+            format!("expected error response: {result:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn get_playlist_not_found() -> Result<()> {
-        setup_test!(
-            404,
-            r#"{"status":"error","code":404,"message":"Playlist not found"}"#,
-            server,
-            service,
-            rt
-        );
+    fn get_playlist_not_found() -> Result<(), QobuzApiError> {
+        let body = r#"{"status":"error","code":404,"message":"Playlist not found"}"#;
+        let server = MockServer::start(404, body)?;
+        let service = make_service(&server.base_url())?;
+        let rt = Runtime::new()?;
         let result = rt.block_on(get_playlist(&service, "nonexistent", None));
-        ensure!(result.is_err());
+        require(
+            result.is_err(),
+            format!("expected not-found error: {result:?}"),
+        )?;
         Ok(())
     }
 }

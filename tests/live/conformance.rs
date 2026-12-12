@@ -14,12 +14,13 @@
 mod tests {
     use std::{fs::read_to_string, path::Path};
 
-    use anyhow::{Result, anyhow, ensure};
-
-    use qobuz_api::api::service_state::QobuzApiService;
+    use qobuz_api::{
+        api::service_state::QobuzApiService,
+        errors::{QobuzApiError, QobuzApiError::UnexpectedApiResponseError},
+    };
 
     use crate::{
-        create_authenticated_service, init_logging,
+        create_authenticated_service, init_logging, require,
         verification::{
             FieldDifference::{self, Differs, OnlyInCSharp, OnlyInRust},
             ReportSummary, TestTrack, build_file_header,
@@ -63,7 +64,7 @@ mod tests {
         service: &mut QobuzApiService,
         track: &TestTrack,
         fmt: &FormatInfo,
-    ) -> Result<ReportSummary> {
+    ) -> Result<ReportSummary, QobuzApiError> {
         let file_path = download_test_track(service, track, fmt.format_id)?;
 
         let base = track_filename_base(track, fmt.label);
@@ -75,7 +76,10 @@ mod tests {
             csharp_metadata_dir(fmt.dir_name).join(format!("{}.txt", track.csharp_base));
 
         if !csharp_path.exists() {
-            return Err(anyhow!("C# reference missing: {}", csharp_path.display()));
+            return Err(UnexpectedApiResponseError {
+                message: format!("C# reference missing: {}", csharp_path.display()),
+                status: None,
+            });
         }
 
         let csharp_content = read_to_string(&csharp_path)?;
@@ -125,38 +129,57 @@ mod tests {
         Ok(summary)
     }
 
+    fn process_track_pair<'track>(
+        service: &mut QobuzApiService,
+        track: &'track TestTrack,
+        flac_summaries: &mut Vec<(&'track TestTrack, ReportSummary)>,
+        mp3_summaries: &mut Vec<(&'track TestTrack, ReportSummary)>,
+    ) -> Result<(), QobuzApiError> {
+        save_track_json(service, track).map_err(|error| UnexpectedApiResponseError {
+            message: format!("save_track_json failed: {error}"),
+            status: None,
+        })?;
+        let flac_summary = process_format(service, track, &FLAC_FORMAT).map_err(|error| {
+            UnexpectedApiResponseError {
+                message: format!("process_format FLAC failed: {error}"),
+                status: None,
+            }
+        })?;
+        flac_summaries.push((track, flac_summary));
+        let mp3_summary = process_format(service, track, &MP3_FORMAT).map_err(|error| {
+            UnexpectedApiResponseError {
+                message: format!("process_format MP3 failed: {error}"),
+                status: None,
+            }
+        })?;
+        mp3_summaries.push((track, mp3_summary));
+        Ok(())
+    }
+
     #[test]
     fn init() {
         init_logging();
     }
 
     #[test]
-    fn live_download_all_tracks_and_compare() -> Result<()> {
+    fn live_download_all_tracks_and_compare() -> Result<(), QobuzApiError> {
         ensure_directories()?;
-
         let mut service = create_authenticated_service()?;
 
         let mut flac_summaries: Vec<(&TestTrack, ReportSummary)> = Vec::new();
         let mut mp3_summaries: Vec<(&TestTrack, ReportSummary)> = Vec::new();
 
         for track in test_tracks() {
-            save_track_json(&service, track)?;
-
-            let flac_summary = process_format(&mut service, track, &FLAC_FORMAT)?;
-            flac_summaries.push((track, flac_summary));
-
-            let mp3_summary = process_format(&mut service, track, &MP3_FORMAT)?;
-            mp3_summaries.push((track, mp3_summary));
+            process_track_pair(&mut service, track, &mut flac_summaries, &mut mp3_summaries)?;
         }
 
         generate_format_report("flac", &flac_summaries)?;
         generate_format_report("mp3", &mp3_summaries)?;
-
         Ok(())
     }
 
     #[test]
-    fn live_verify_reports_exist() -> Result<()> {
+    fn live_verify_reports_exist() -> Result<(), QobuzApiError> {
         let flac_report = Path::new("metadata_tests/flac_report.md");
         let mp3_report = Path::new("metadata_tests/mp3_report.md");
 
@@ -165,17 +188,16 @@ mod tests {
         }
 
         let flac_content = read_to_string(flac_report)?;
-        ensure!(
+        require(
             flac_content.starts_with("# Metadata Comparison Report"),
-            "FLAC report should have correct header"
-        );
+            "FLAC report should have correct header".into(),
+        )?;
 
         let mp3_content = read_to_string(mp3_report)?;
-        ensure!(
+        require(
             mp3_content.starts_with("# Metadata Comparison Report"),
-            "MP3 report should have correct header"
-        );
-
+            "MP3 report should have correct header".into(),
+        )?;
         Ok(())
     }
 }

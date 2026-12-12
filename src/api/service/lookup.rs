@@ -87,64 +87,105 @@ impl QobuzApiService {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::{Result, anyhow, ensure};
-
-    use crate::api::dev_server::{MockServer, make_service};
+    use crate::{
+        api::{
+            dev_server::{MockServer, make_service},
+            service_state::QobuzApiService,
+        },
+        errors::{
+            QobuzApiError::{self, UnexpectedApiResponseError},
+            diagnostics::require,
+        },
+    };
 
     #[test]
-    fn get_album_delegate_returns_details() -> Result<()> {
+    fn get_album_delegate_returns_details() -> Result<(), QobuzApiError> {
         let server = MockServer::start(
             200,
             r#"{"id":"sr9999","title":"Blue Train","tracks_count":11}"#,
         )?;
-        let service = make_service(&server.base_url())?;
+        let service: QobuzApiService = make_service(&server.base_url())?;
         let album = service.get_album("sr9999", None)?;
-        ensure!(album.title.as_deref() == Some("Blue Train"));
-        ensure!(album.tracks_count == Some(11));
+        require(
+            album.title.as_deref() == Some("Blue Train"),
+            format!("unexpected album title: {:?}", album.title),
+        )?;
+        require(
+            album.tracks_count == Some(11),
+            format!("unexpected tracks count: {:?}", album.tracks_count),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn get_artist_delegate_returns_details() -> Result<()> {
+    fn get_artist_delegate_returns_details() -> Result<(), QobuzApiError> {
         let server = MockServer::start(200, r#"{"id":99,"name":"Miles Davis"}"#)?;
         let service = make_service(&server.base_url())?;
         let artist = service.get_artist(99, None)?;
-        ensure!(artist.name.as_deref() == Some("Miles Davis"));
+        require(
+            artist.name.as_deref() == Some("Miles Davis"),
+            format!("unexpected artist name: {:?}", artist.name),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn get_track_delegate_returns_details() -> Result<()> {
+    fn get_track_delegate_returns_details() -> Result<(), QobuzApiError> {
         let server = MockServer::start(200, r#"{"id":77,"title":"So What"}"#)?;
         let service = make_service(&server.base_url())?;
         let track = service.get_track(77)?;
-        ensure!(track.title.as_deref() == Some("So What"));
+        require(
+            track.title.as_deref() == Some("So What"),
+            format!("unexpected track title: {:?}", track.title),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn get_playlist_delegate_returns_details() -> Result<()> {
+    fn get_playlist_delegate_returns_details() -> Result<(), QobuzApiError> {
         let server =
             MockServer::start(200, r#"{"id":"pl7","name":"Late Night","tracks_count":3}"#)?;
         let service = make_service(&server.base_url())?;
         let playlist = service.get_playlist("pl7", Some("tracks"))?;
-        ensure!(playlist.name.as_deref() == Some("Late Night"));
-        ensure!(playlist.tracks_count == Some(3));
+        require(
+            playlist.name.as_deref() == Some("Late Night"),
+            format!("unexpected playlist name: {:?}", playlist.name),
+        )?;
+        require(
+            playlist.tracks_count == Some(3),
+            format!("unexpected tracks count: {:?}", playlist.tracks_count),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn get_release_list_delegate_returns_albums() -> Result<()> {
+    fn get_release_list_delegate_returns_albums() -> Result<(), QobuzApiError> {
         let server = MockServer::start(
             200,
             r#"{"items":[{"id":"b2","title":"Kind of Blue"}],"total":1}"#,
         )?;
         let service = make_service(&server.base_url())?;
         let result = service.get_release_list(99, Some(10), None)?;
-        ensure!(result.total == Some(1), "expected total 1");
-        let items = result.items.ok_or_else(|| anyhow!("no items"))?;
-        ensure!(items.len() == 1, "expected one release");
-        ensure!(items.first().and_then(|i| i.title.as_deref()) == Some("Kind of Blue"));
+        require(
+            result.total == Some(1),
+            format!(
+                "get_release_list_delegate expected total 1: {:?} != {:?}",
+                result.total,
+                Some(1)
+            ),
+        )?;
+        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
+            message: "get_release_list_delegate_returns_albums missing items".into(),
+            status: None,
+        })?;
+        require(
+            items.len() == 1,
+            format!("expected one release: {:?} != {:?}", items.len(), 1),
+        )?;
+        require(
+            items.first().and_then(|i| i.title.as_deref()) == Some("Kind of Blue"),
+            format!("get_release_list_delegate unexpected album title: {items:?}"),
+        )?;
         Ok(())
     }
 }

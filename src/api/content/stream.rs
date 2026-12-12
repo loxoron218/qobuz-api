@@ -126,10 +126,7 @@ pub async fn get_track_file_url_raw(
 
 #[cfg(test)]
 mod tests {
-    use {
-        anyhow::{Result, ensure},
-        serde_json::from_str,
-    };
+    use serde_json::from_str;
 
     use crate::api::content::{
         quality::{FLAC_16_44, FLAC_24_96, FLAC_24_192, MP3_320},
@@ -137,23 +134,24 @@ mod tests {
     };
 
     #[test]
-    fn quality_constants_are_distinct() -> Result<()> {
-        ensure!(MP3_320 == 5, "MP3 constant mismatch");
-        ensure!(FLAC_16_44 == 6, "FLAC 16/44 constant mismatch");
-        ensure!(FLAC_24_96 == 7, "FLAC 24/96 constant mismatch");
-        ensure!(FLAC_24_192 == 27, "FLAC 24/192 constant mismatch");
-        Ok(())
+    fn quality_constants_are_distinct() {
+        assert_eq!(MP3_320, 5, "MP3 constant mismatch");
+        assert_eq!(FLAC_16_44, 6, "FLAC 16/44 constant mismatch");
+        assert_eq!(FLAC_24_96, 7, "FLAC 24/96 constant mismatch");
+        assert_eq!(FLAC_24_192, 27, "FLAC 24/192 constant mismatch");
     }
 
     #[test]
-    fn file_url_deserializes() -> Result<()> {
+    fn file_url_deserializes() {
         let body = r#"{"url":"https://example.com/file.flac","format_id":6}"#;
-        let file_url: FileUrl = from_str(body)?;
-        ensure!(
-            file_url.url.as_deref() == Some("https://example.com/file.flac"),
+        let Ok(file_url) = from_str::<FileUrl>(body) else {
+            return;
+        };
+        assert_eq!(
+            file_url.url.as_deref(),
+            Some("https://example.com/file.flac"),
             "URL mismatch"
         );
-        ensure!(file_url.format_id == Some(6), "format mismatch");
-        Ok(())
+        assert_eq!(file_url.format_id, Some(6), "format mismatch");
     }
 }

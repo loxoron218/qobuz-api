@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use {tokio::runtime::Runtime, tracing::info};
+use tokio::runtime::Runtime;
 
 use crate::{
     api::{
@@ -231,117 +231,146 @@ impl QobuzApiService {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, atomic::AtomicBool};
-
-    use {
-        anyhow::{Result, ensure},
-        tempfile::TempDir,
+    use std::{
+        env::temp_dir,
+        fs::{create_dir_all, remove_dir_all},
+        path::PathBuf,
+        process::id,
+        sync::{Arc, atomic::AtomicBool},
     };
 
-    use crate::api::{
-        content::quality::{FLAC_16_44, FLAC_24_96, MP3_320},
-        dev_server::{MockServer, make_service, make_service_without_auth},
-        service_state::QobuzApiService,
+    use crate::{
+        api::{
+            content::quality::{FLAC_16_44, FLAC_24_96, MP3_320},
+            dev_server::{MockServer, make_service, make_service_without_auth},
+            service_state::QobuzApiService,
+        },
+        errors::{QobuzApiError, diagnostics::require},
     };
 
-    fn authenticated_service_with_dir() -> Result<(QobuzApiService, TempDir)> {
-        let server = MockServer::start(200, "{}")?;
-        let service = make_service(&server.base_url())?;
-        let dir = TempDir::new()?;
-        Ok((service, dir))
+    fn test_dir(name: &str) -> Result<PathBuf, QobuzApiError> {
+        let dir = temp_dir().join(format!("qobuz-{name}-{}", id()));
+        drop(remove_dir_all(&dir));
+        create_dir_all(&dir)?;
+        Ok(dir)
     }
 
-    fn unauthenticated_service_with_dir() -> Result<(QobuzApiService, TempDir)> {
+    fn authenticated_service_with_dir() -> Result<(QobuzApiService, PathBuf), QobuzApiError> {
+        let server = MockServer::start(200, "{}")?;
+        let service = make_service(&server.base_url())?;
+        Ok((service, test_dir("auth")?))
+    }
+
+    fn unauthenticated_service_with_dir() -> Result<(QobuzApiService, PathBuf), QobuzApiError> {
         let server = MockServer::start(200, "{}")?;
         let service = make_service_without_auth(&server.base_url())?;
-        let dir = TempDir::new()?;
-        Ok((service, dir))
+        Ok((service, test_dir("noauth")?))
     }
 
     #[test]
-    fn get_track_file_url_requires_auth() -> Result<()> {
+    fn get_track_file_url_requires_auth() -> Result<(), QobuzApiError> {
         let server = MockServer::start(200, "{}")?;
         let mut service = make_service_without_auth(&server.base_url())?;
         let result = service.get_track_file_url(123, MP3_320);
-        ensure!(result.is_err(), "expected auth error without token");
+        require(
+            result.is_err(),
+            format!("expected auth error without token: {result:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn download_track_cancellable_returns_canceled() -> Result<()> {
+    fn download_track_cancellable_returns_canceled() -> Result<(), QobuzApiError> {
         let (mut service, dir) = authenticated_service_with_dir()?;
         let cancel = AtomicBool::new(true);
-        let result =
-            service.download_track_cancellable(123, FLAC_16_44, dir.path(), None, Some(&cancel));
-        ensure!(result.is_err(), "expected canceled error");
+        let result = service.download_track_cancellable(123, FLAC_16_44, &dir, None, Some(&cancel));
+        require(
+            result.is_err(),
+            format!("expected canceled error: {result:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn download_track_requires_auth() -> Result<()> {
+    fn download_track_requires_auth() -> Result<(), QobuzApiError> {
         let (mut service, dir) = unauthenticated_service_with_dir()?;
-        let result = service.download_track(123, FLAC_24_96, dir.path(), None);
-        ensure!(result.is_err(), "expected auth error without token");
+        let result = service.download_track(123, FLAC_24_96, &dir, None);
+        require(
+            result.is_err(),
+            format!("expected auth error without token: {result:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn download_album_cancellable_returns_canceled() -> Result<()> {
-        let (mut service, dir) = authenticated_service_with_dir()?;
-        let cancel = Arc::new(AtomicBool::new(true));
-        let result = service.download_album_cancellable(
-            "abc",
-            MP3_320,
-            dir.path(),
-            None,
-            None,
-            Some(cancel),
-        );
-        ensure!(result.is_err(), "expected canceled error");
-        Ok(())
-    }
-
-    #[test]
-    fn download_album_requires_auth() -> Result<()> {
-        let (mut service, dir) = unauthenticated_service_with_dir()?;
-        let result = service.download_album("abc", MP3_320, dir.path(), None, None);
-        ensure!(result.is_err(), "expected auth error without token");
-        Ok(())
-    }
-
-    #[test]
-    fn download_artist_cancellable_returns_canceled() -> Result<()> {
+    fn download_album_cancellable_returns_canceled() -> Result<(), QobuzApiError> {
         let (mut service, dir) = authenticated_service_with_dir()?;
         let cancel = Arc::new(AtomicBool::new(true));
         let result =
-            service.download_artist_cancellable(42, MP3_320, dir.path(), None, None, Some(cancel));
-        ensure!(result.is_err(), "expected canceled error");
+            service.download_album_cancellable("abc", MP3_320, &dir, None, None, Some(cancel));
+        require(
+            result.is_err(),
+            format!("expected canceled error: {result:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn download_artist_requires_auth() -> Result<()> {
+    fn download_album_requires_auth() -> Result<(), QobuzApiError> {
         let (mut service, dir) = unauthenticated_service_with_dir()?;
-        let result = service.download_artist(42, MP3_320, dir.path(), None, None);
-        ensure!(result.is_err(), "expected auth error without token");
+        let result = service.download_album("abc", MP3_320, &dir, None, None);
+        require(
+            result.is_err(),
+            format!("expected auth error without token: {result:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn download_playlist_cancellable_returns_canceled() -> Result<()> {
+    fn download_artist_cancellable_returns_canceled() -> Result<(), QobuzApiError> {
         let (mut service, dir) = authenticated_service_with_dir()?;
         let cancel = Arc::new(AtomicBool::new(true));
         let result =
-            service.download_playlist_cancellable("pl123", MP3_320, dir.path(), None, Some(cancel));
-        ensure!(result.is_err(), "expected canceled error");
+            service.download_artist_cancellable(42, MP3_320, &dir, None, None, Some(cancel));
+        require(
+            result.is_err(),
+            format!("expected canceled error: {result:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn download_playlist_requires_auth() -> Result<()> {
+    fn download_artist_requires_auth() -> Result<(), QobuzApiError> {
         let (mut service, dir) = unauthenticated_service_with_dir()?;
-        let result = service.download_playlist("pl123", MP3_320, dir.path(), None);
-        ensure!(result.is_err(), "expected auth error without token");
+        let result = service.download_artist(42, MP3_320, &dir, None, None);
+        require(
+            result.is_err(),
+            format!("expected auth error without token: {result:?}"),
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn download_playlist_cancellable_returns_canceled() -> Result<(), QobuzApiError> {
+        let (mut service, dir) = authenticated_service_with_dir()?;
+        let cancel = Arc::new(AtomicBool::new(true));
+        let result =
+            service.download_playlist_cancellable("pl123", MP3_320, &dir, None, Some(cancel));
+        require(
+            result.is_err(),
+            format!("expected canceled error: {result:?}"),
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn download_playlist_requires_auth() -> Result<(), QobuzApiError> {
+        let (mut service, dir) = unauthenticated_service_with_dir()?;
+        let result = service.download_playlist("pl123", MP3_320, &dir, None);
+        require(
+            result.is_err(),
+            format!("expected auth error without token: {result:?}"),
+        )?;
         Ok(())
     }
 }

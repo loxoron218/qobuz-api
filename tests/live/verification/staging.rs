@@ -5,19 +5,14 @@ use std::{
     path::PathBuf,
 };
 
-use {
-    anyhow::{Error, Result},
-    reqwest::Client,
-    serde_json::to_string_pretty,
-    tokio::runtime::Runtime,
-    tracing::info,
-};
+use {reqwest::Client, serde_json::to_string_pretty, tokio::runtime::Runtime};
 
 use qobuz_api::{
     api::{
         content::{quality::MP3_320, records::Track},
         service_state::QobuzApiService,
     },
+    errors::{QobuzApiError, QobuzApiError::ApiResponseParseError},
     metadata::{
         config::MetadataConfig, embedder::embed_metadata_in_file,
         extractor::extract_comprehensive_metadata,
@@ -43,12 +38,12 @@ use crate::verification::{
 ///
 /// # Errors
 ///
-/// Returns an error if the download, tagging, or file setup fails.
+/// Returns a `QobuzApiError` if the download, tagging, or file setup fails.
 pub fn download_test_track(
     service: &mut QobuzApiService,
     track: &TestTrack,
     format_id: i32,
-) -> Result<PathBuf> {
+) -> Result<PathBuf, QobuzApiError> {
     let format_label = if format_id == MP3_320 { "MP3" } else { "FLAC" };
     let ext = if format_id == MP3_320 { "mp3" } else { "flac" };
     let dl_dir = downloads_dir(&format_label.to_lowercase());
@@ -59,14 +54,14 @@ pub fn download_test_track(
         remove_file(&file_path)?;
     }
     let downloaded = service.download_track(track.track_id, format_id, &dl_dir, None)?;
-    let track_details: Track = service.get_track(track.track_id).map_err(Error::from)?;
+    let track_details: Track = service.get_track(track.track_id)?;
     let album = track_details.album.as_deref();
     let mut meta = extract_comprehensive_metadata(&track_details, album, None);
     if let Some(url) = meta.cover_art_url.as_ref() {
         if let Ok(data) = download_cover_art(url) {
             meta.cover_art_data = Some(data);
         } else {
-            info!(url = %url, "Failed to download cover art");
+            println!("Failed to download cover art: {url}");
         }
     }
     let metadata_config = MetadataConfig::default();
@@ -74,7 +69,10 @@ pub fn download_test_track(
     if downloaded != file_path {
         rename(&downloaded, &file_path)?;
     }
-    info!(track = %track.title, format = format_label, "Downloaded and tagged");
+    println!(
+        "Downloaded and tagged track {} ({format_label})",
+        track.title
+    );
     Ok(file_path)
 }
 
@@ -86,13 +84,13 @@ pub fn download_test_track(
 ///
 /// # Returns
 ///
-/// `Ok(Vec<u8>)` on success with the raw image bytes, or a network error.
-fn download_cover_art(url: &str) -> Result<Vec<u8>> {
+/// `Ok(Vec<u8>)` on success with the raw image bytes.
+fn download_cover_art(url: &str) -> Result<Vec<u8>, QobuzApiError> {
     let rt = Runtime::new()?;
     rt.block_on(async {
         let client = Client::new();
-        let resp = client.get(url).send().await?;
-        resp.bytes().await.map(|b| b.to_vec()).map_err(Error::from)
+        let bytes = client.get(url).send().await?.bytes().await?;
+        Ok(bytes.to_vec())
     })
 }
 
@@ -105,22 +103,26 @@ fn download_cover_art(url: &str) -> Result<Vec<u8>> {
 ///
 /// # Returns
 ///
-/// `Ok(())` on success, or an API / I/O error.
+/// `Ok(())` on success.
 ///
 /// # Errors
 ///
-/// Returns an error if the track cannot be fetched or written.
-pub fn save_track_json(service: &QobuzApiService, track: &TestTrack) -> Result<()> {
+/// Returns a `QobuzApiError` if the track cannot be fetched or written.
+pub fn save_track_json(service: &QobuzApiService, track: &TestTrack) -> Result<(), QobuzApiError> {
     let dir = json_dir();
     let base = sanitize_filename(&format!(
         "{} - {} - {}",
         track.artist, track.title, track.track_id
     ));
     let path = dir.join(format!("{base}.json"));
-    let track_details: Track = service.get_track(track.track_id).map_err(Error::from)?;
-    let json = to_string_pretty(&track_details)?;
+    let track_details: Track = service.get_track(track.track_id)?;
+    let json = to_string_pretty(&track_details).map_err(|e| ApiResponseParseError {
+        content: format!("serialize track {} JSON", track.track_id),
+        source_info: Some(e.to_string()),
+        status: None,
+    })?;
     write(&path, json)?;
-    info!(track = %track.title, "JSON saved");
+    println!("JSON saved for track {}", track.title);
     Ok(())
 }
 
@@ -128,12 +130,12 @@ pub fn save_track_json(service: &QobuzApiService, track: &TestTrack) -> Result<(
 ///
 /// # Returns
 ///
-/// `Ok(())` on success, or an I/O error.
+/// `Ok(())` on success.
 ///
 /// # Errors
 ///
-/// Returns an error if a required directory cannot be created.
-pub fn ensure_directories() -> Result<()> {
+/// Returns a `QobuzApiError` if a required directory cannot be created.
+pub fn ensure_directories() -> Result<(), QobuzApiError> {
     for dir in [
         downloads_dir("flac"),
         downloads_dir("mp3"),

@@ -6,7 +6,10 @@ use {
     reqwest::Client,
 };
 
-use crate::errors::QobuzApiError::{self, CredentialsError};
+use crate::errors::{
+    CredentialStage::{AppId, BundleUrl, SecretDecode, SeedMaterial},
+    QobuzApiError::{self, CredentialsError},
+};
 
 /// Extracts `app_id` and `app_secret` from the Qobuz web player JavaScript bundle.
 ///
@@ -60,14 +63,17 @@ pub async fn extract_from_web_player() -> Result<(String, String), QobuzApiError
 fn extract_bundle_url(html: &str) -> Result<String, QobuzApiError> {
     let re = Regex::new(r#"src="(/[^"]*bundle[^"]*\.js)""#).map_err(|e| CredentialsError {
         message: format!("Invalid regex: {e}"),
+        stage: BundleUrl,
     })?;
 
     let caps = re.captures(html).ok_or_else(|| CredentialsError {
         message: "Could not find bundle.js URL in login page".to_string(),
+        stage: BundleUrl,
     })?;
 
     let path = caps.get(1).ok_or_else(|| CredentialsError {
         message: "Could not extract bundle.js URL from capture group".to_string(),
+        stage: BundleUrl,
     })?;
 
     Ok(format!("https://play.qobuz.com{}", path.as_str()))
@@ -92,16 +98,19 @@ fn extract_app_id_from_bundle(js: &str) -> Result<String, QobuzApiError> {
     let re =
         Regex::new(r#"production:\{api:\{appId:"([0-9]+)""#).map_err(|e| CredentialsError {
             message: format!("Invalid regex: {e}"),
+            stage: AppId,
         })?;
 
     let caps = re.captures(js).ok_or_else(|| CredentialsError {
         message: "Could not find production appId in bundle JavaScript".to_string(),
+        stage: AppId,
     })?;
 
     Ok(caps
         .get(1)
         .ok_or_else(|| CredentialsError {
             message: "Could not extract appId from capture group".to_string(),
+            stage: AppId,
         })?
         .as_str()
         .to_string())
@@ -133,12 +142,14 @@ fn extract_app_secret_from_bundle(js: &str) -> Result<String, QobuzApiError> {
     )
     .map_err(|e| CredentialsError {
         message: format!("Invalid regex for seed/timezone extraction: {e}"),
+        stage: SeedMaterial,
     })?;
 
     let seed_timezone_caps = seed_timezone_re
         .captures(js)
         .ok_or_else(|| CredentialsError {
             message: "Could not find seed and timezone in bundle JavaScript".to_string(),
+            stage: SeedMaterial,
         })?;
 
     let seed = seed_timezone_caps.name("seed").map_or("", |m| m.as_str());
@@ -153,18 +164,21 @@ fn extract_app_secret_from_bundle(js: &str) -> Result<String, QobuzApiError> {
 
     let info_extras_re = Regex::new(&info_extras_pattern).map_err(|e| CredentialsError {
         message: format!("Invalid regex for info/extras extraction: {e}"),
+        stage: SeedMaterial,
     })?;
 
     let info_extras_caps = info_extras_re
         .captures(js)
         .ok_or_else(|| CredentialsError {
             message: "Could not find timezone object with info and extras".to_string(),
+            stage: SeedMaterial,
         })?;
 
     let timezone_object_str = info_extras_caps.get(0).map_or("", |m| m.as_str());
 
     let info_re = Regex::new(r#"info:"(?P<info>[^"]*)""#).map_err(|e| CredentialsError {
         message: format!("Invalid regex for info extraction: {e}"),
+        stage: SeedMaterial,
     })?;
 
     let info = info_re
@@ -174,6 +188,7 @@ fn extract_app_secret_from_bundle(js: &str) -> Result<String, QobuzApiError> {
 
     let extras_re = Regex::new(r#"extras:"(?P<extras>[^"]*)""#).map_err(|e| CredentialsError {
         message: format!("Invalid regex for extras extraction: {e}"),
+        stage: SeedMaterial,
     })?;
 
     let extras = extras_re
@@ -186,6 +201,7 @@ fn extract_app_secret_from_bundle(js: &str) -> Result<String, QobuzApiError> {
     if base64_encoded.len() <= 44 {
         return Err(CredentialsError {
             message: "Concatenated seed+info+extras too short to decode".to_string(),
+            stage: SecretDecode,
         });
     }
 
@@ -196,10 +212,12 @@ fn extract_app_secret_from_bundle(js: &str) -> Result<String, QobuzApiError> {
         .decode(base64_encoded)
         .map_err(|e| CredentialsError {
             message: format!("Failed to base64-decode app secret: {e}"),
+            stage: SecretDecode,
         })?;
 
     String::from_utf8(decoded).map_err(|e| CredentialsError {
         message: format!("Decoded app secret is not valid UTF-8: {e}"),
+        stage: SecretDecode,
     })
 }
 
@@ -217,52 +235,71 @@ fn capitalize_first_letter(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::{Result, bail, ensure};
-
-    use crate::credentials::web::{
-        capitalize_first_letter, extract_app_id_from_bundle, extract_app_secret_from_bundle,
-        extract_bundle_url,
+    use crate::{
+        credentials::web::{
+            capitalize_first_letter, extract_app_id_from_bundle, extract_app_secret_from_bundle,
+            extract_bundle_url,
+        },
+        errors::{
+            QobuzApiError::{self, CredentialsError, UnexpectedApiResponseError},
+            diagnostics::require,
+        },
     };
 
     #[test]
-    fn extract_bundle_url_finds_js_url() -> Result<()> {
+    fn extract_bundle_url_finds_js_url() -> Result<(), QobuzApiError> {
         let html = r#"<script src="/resources/8.1.0-b019/bundle.js"></script>"#;
         let url = extract_bundle_url(html)?;
-        ensure!(
+        require(
             url == "https://play.qobuz.com/resources/8.1.0-b019/bundle.js",
-            "url mismatch: got {url}"
-        );
+            format!("unexpected bundle url: {url:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn extract_bundle_url_fails_on_missing_url() -> Result<()> {
+    fn extract_bundle_url_fails_on_missing_url() -> Result<(), QobuzApiError> {
         let html = "<html>No scripts here</html>";
-        if extract_bundle_url(html).is_ok() {
-            bail!("expected error for missing bundle URL");
-        }
+        let result = extract_bundle_url(html);
+        require(result.is_err(), format!("expected Err: {result:?}"))?;
+        let error = result.err().ok_or_else(|| UnexpectedApiResponseError {
+            message: "extract_bundle_url_fails_on_missing_url expected error missing".into(),
+            status: None,
+        })?;
+        require(
+            matches!(error, CredentialsError { .. }),
+            format!("unexpected error variant: {error:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn extract_app_id_from_bundle_finds_production_config() -> Result<()> {
+    fn extract_app_id_from_bundle_finds_production_config() -> Result<(), QobuzApiError> {
         let js = r#"integration:{api:{appId:"123",appSecret:"abc"}},production:{api:{appId:"798273057",appSecret:"05a4851e74ee47fda346f50cfdfc4f09"},braze:f}"#;
         let id = extract_app_id_from_bundle(js)?;
-        ensure!(id == "798273057", "id mismatch: got {id}");
+        require(id == "798273057", format!("unexpected app id: {id:?}"))?;
         Ok(())
     }
 
     #[test]
-    fn extract_app_id_from_bundle_fails_on_missing_config() -> Result<()> {
+    fn extract_app_id_from_bundle_fails_on_missing_config() -> Result<(), QobuzApiError> {
         let js = r#"integration:{api:{appId:"123",appSecret:"abc"}}"#;
-        if extract_app_id_from_bundle(js).is_ok() {
-            bail!("expected error when production config is missing");
-        }
+        let result = extract_app_id_from_bundle(js);
+        require(result.is_err(), format!("expected Err: {result:?}"))?;
+        let error = result.err().ok_or_else(|| UnexpectedApiResponseError {
+            message: "extract_app_id_from_bundle_fails_on_missing_config expected error missing"
+                .into(),
+            status: None,
+        })?;
+        require(
+            matches!(error, CredentialsError { .. }),
+            format!("unexpected error variant: {error:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn extract_app_secret_from_bundle_decodes_base64() -> Result<()> {
+    fn extract_app_secret_from_bundle_decodes_base64() -> Result<(), QobuzApiError> {
         let js = concat!(
             r#"):e.initialSeed("#,
             r#""YW","#,
@@ -272,26 +309,57 @@ mod tests {
             r#"extras:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA""#,
         );
         let secret = extract_app_secret_from_bundle(js)?;
-        ensure!(secret == "abc", "secret mismatch: got {secret}");
+        require(
+            secret == "abc",
+            format!("unexpected app secret: {secret:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn extract_app_secret_from_bundle_fails_on_missing_seed() -> Result<()> {
+    fn extract_app_secret_from_bundle_fails_on_missing_seed() -> Result<(), QobuzApiError> {
         let js = "no initial seed here";
-        if extract_app_secret_from_bundle(js).is_ok() {
-            bail!("expected error when seed/timezone pattern is missing");
-        }
+        let result = extract_app_secret_from_bundle(js);
+        require(result.is_err(), format!("expected Err: {result:?}"))?;
+        let error = result.err().ok_or_else(|| UnexpectedApiResponseError {
+            message: "extract_app_secret_from_bundle_fails_on_missing_seed expected error missing"
+                .into(),
+            status: None,
+        })?;
+        require(
+            matches!(error, CredentialsError { .. }),
+            format!("unexpected error variant: {error:?}"),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn capitalize_first_letter_works() -> Result<()> {
-        ensure!(capitalize_first_letter("hello") == "Hello");
-        ensure!(capitalize_first_letter("Hello") == "Hello");
-        ensure!(capitalize_first_letter("h") == "H");
-        ensure!(capitalize_first_letter("") == "");
-        ensure!(capitalize_first_letter("europeparis") == "Europeparis");
+    fn capitalize_first_letter_works() -> Result<(), QobuzApiError> {
+        let capitalized = capitalize_first_letter("hello");
+        require(
+            capitalized == "Hello",
+            format!("unexpected capitalization: {capitalized:?}"),
+        )?;
+        let capitalized = capitalize_first_letter("Hello");
+        require(
+            capitalized == "Hello",
+            format!("unexpected capitalization: {capitalized:?}"),
+        )?;
+        let capitalized = capitalize_first_letter("h");
+        require(
+            capitalized == "H",
+            format!("unexpected capitalization: {capitalized:?}"),
+        )?;
+        let capitalized = capitalize_first_letter("");
+        require(
+            capitalized.is_empty(),
+            format!("expected empty string: {capitalized:?}"),
+        )?;
+        let capitalized = capitalize_first_letter("europeparis");
+        require(
+            capitalized == "Europeparis",
+            format!("unexpected capitalization: {capitalized:?}"),
+        )?;
         Ok(())
     }
 }

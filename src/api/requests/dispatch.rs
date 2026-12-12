@@ -1,10 +1,6 @@
 //! Request retry and download tests.
 
-use {
-    anyhow::{Result, anyhow, ensure},
-    reqwest::Response,
-    tokio::runtime::Runtime,
-};
+use {reqwest::Response, tokio::runtime::Runtime};
 
 use crate::{
     api::{
@@ -12,14 +8,12 @@ use crate::{
         requests::{download_stream, retry_with_backoff},
         service_state::QobuzApiService,
     },
-    errors::QobuzApiError,
+    errors::{
+        QobuzApiError::{self, UnexpectedApiResponseError},
+        diagnostics::require,
+    },
 };
 
-/// Builds a rate-limited mock response for retry tests.
-///
-/// # Returns
-///
-/// Status code and body for a rate-limited response.
 fn rate_limit_response() -> (u16, String) {
     (
         429,
@@ -27,11 +21,6 @@ fn rate_limit_response() -> (u16, String) {
     )
 }
 
-/// Makes a test request against the mock server.
-///
-/// # Arguments
-///
-/// * `service` - Test service pointing at the mock server.
 fn make_test_request(service: &QobuzApiService) -> Result<Response, QobuzApiError> {
     let rt = Runtime::new()?;
     let client = service.http_client();
@@ -43,7 +32,7 @@ fn make_test_request(service: &QobuzApiService) -> Result<Response, QobuzApiErro
 }
 
 #[test]
-fn rate_limit_retry_exhausts_retries() -> Result<()> {
+fn rate_limit_retry_exhausts_retries() -> Result<(), QobuzApiError> {
     let server = SequentialMockServer::start(vec![
         rate_limit_response(),
         rate_limit_response(),
@@ -52,13 +41,25 @@ fn rate_limit_retry_exhausts_retries() -> Result<()> {
     ])?;
     let service = make_service(&server.base_url())?;
     let result = make_test_request(&service);
-    let err = result.err().ok_or_else(|| anyhow!("expected error"))?;
-    ensure!(format!("{err}").contains("Rate limited"));
+    require(
+        result.is_err(),
+        format!("expected rate-limit error: {result:?}"),
+    )?;
+    let Err(err) = result else {
+        return Err(UnexpectedApiResponseError {
+            message: "expected error".into(),
+            status: None,
+        });
+    };
+    require(
+        format!("{err}").contains("Rate limited"),
+        format!("unexpected error message: {err:?}"),
+    )?;
     Ok(())
 }
 
 #[test]
-fn rate_limit_retry_succeeds_after_backoff() -> Result<()> {
+fn rate_limit_retry_succeeds_after_backoff() -> Result<(), QobuzApiError> {
     let server = SequentialMockServer::start(vec![
         rate_limit_response(),
         rate_limit_response(),
@@ -69,12 +70,15 @@ fn rate_limit_retry_succeeds_after_backoff() -> Result<()> {
     ])?;
     let service = make_service(&server.base_url())?;
     let result = make_test_request(&service)?;
-    ensure!(result.status().is_success());
+    require(
+        result.status().is_success(),
+        format!("expected success status: {:?}", result.status()),
+    )?;
     Ok(())
 }
 
 #[test]
-fn download_stream_succeeds_on_ok() -> Result<()> {
+fn download_stream_succeeds_on_ok() -> Result<(), QobuzApiError> {
     let server = MockServer::start(200, "bytes")?;
     let service = make_service(&server.base_url())?;
     let rt = Runtime::new()?;
@@ -84,12 +88,15 @@ fn download_stream_succeeds_on_ok() -> Result<()> {
         "token",
         None,
     ))?;
-    ensure!(response.status().is_success(), "expected success status");
+    require(
+        response.status().is_success(),
+        "expected success status".into(),
+    )?;
     Ok(())
 }
 
 #[test]
-fn download_stream_errors_on_not_found() -> Result<()> {
+fn download_stream_errors_on_not_found() -> Result<(), QobuzApiError> {
     let server = MockServer::start(404, "missing")?;
     let service = make_service(&server.base_url())?;
     let rt = Runtime::new()?;
@@ -99,6 +106,9 @@ fn download_stream_errors_on_not_found() -> Result<()> {
         "token",
         None,
     ));
-    ensure!(result.is_err(), "expected not-found error");
+    require(
+        result.is_err(),
+        format!("expected not-found error: {result:?}"),
+    )?;
     Ok(())
 }

@@ -2,8 +2,6 @@
 
 use std::collections::HashSet;
 
-use tracing::info;
-
 /// Configuration controlling which metadata fields to embed in audio files.
 ///
 /// Uses a set of `MetadataField` variants. `Default` enables all fields except `Comment`.
@@ -74,10 +72,10 @@ impl MetadataConfig {
     pub fn set(&mut self, field: MetadataField, enabled: bool) {
         if enabled {
             let inserted = self.enabled.insert(field);
-            info!(field = ?field, inserted, "metadata field toggled");
+            println!("metadata field toggled: field={field:?} inserted={inserted}");
         } else {
             let removed = self.enabled.remove(&field);
-            info!(field = ?field, removed, "metadata field toggled");
+            println!("metadata field toggled: field={field:?} removed={removed}");
         }
     }
 }
@@ -86,7 +84,7 @@ impl Default for MetadataConfig {
     fn default() -> Self {
         let mut config = Self::all();
         let removed = config.enabled.remove(&MetadataField::Comment);
-        info!(removed, "default metadata config excludes comment");
+        println!("default metadata config excludes comment: removed={removed}");
         config
     }
 }
@@ -144,37 +142,32 @@ pub enum MetadataField {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::{Result, ensure};
-
     use crate::metadata::config::{
         MetadataConfig,
         MetadataField::{Comment, Producer, Title},
     };
 
     #[test]
-    fn default_excludes_comment() -> Result<()> {
+    fn default_excludes_comment() {
         let config = MetadataConfig::default();
-        ensure!(config.is_enabled(Title));
-        ensure!(!config.is_enabled(Comment));
-        Ok(())
+        assert!(config.is_enabled(Title));
+        assert!(!config.is_enabled(Comment));
     }
 
     #[test]
-    fn all_enables_every_field() -> Result<()> {
+    fn all_enables_every_field() {
         let config = MetadataConfig::all();
-        ensure!(config.is_enabled(Comment));
-        ensure!(config.is_enabled(Producer));
-        Ok(())
+        assert!(config.is_enabled(Comment));
+        assert!(config.is_enabled(Producer));
     }
 
     #[test]
-    fn set_toggles_field() -> Result<()> {
+    fn set_toggles_field() {
         let mut config = MetadataConfig::default();
-        ensure!(!config.is_enabled(Comment));
+        assert!(!config.is_enabled(Comment));
         config.set(Comment, true);
-        ensure!(config.is_enabled(Comment));
+        assert!(config.is_enabled(Comment));
         config.set(Comment, false);
-        ensure!(!config.is_enabled(Comment));
-        Ok(())
+        assert!(!config.is_enabled(Comment));
     }
 }

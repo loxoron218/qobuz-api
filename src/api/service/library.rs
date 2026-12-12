@@ -66,12 +66,13 @@ impl QobuzApiService {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::{Result, ensure};
-
-    use crate::api::dev_server::{MockServer, make_service};
+    use crate::{
+        api::dev_server::{MockServer, make_service},
+        errors::{QobuzApiError, diagnostics::require},
+    };
 
     #[test]
-    fn add_user_favorites_succeeds() -> Result<()> {
+    fn add_user_favorites_succeeds() -> Result<(), QobuzApiError> {
         let server = MockServer::start(200, "{}")?;
         let service = make_service(&server.base_url())?;
         service.add_user_favorites(&[1, 2], "track")?;
@@ -79,7 +80,7 @@ mod tests {
     }
 
     #[test]
-    fn delete_user_favorites_succeeds() -> Result<()> {
+    fn delete_user_favorites_succeeds() -> Result<(), QobuzApiError> {
         let server = MockServer::start(200, "{}")?;
         let service = make_service(&server.base_url())?;
         service.delete_user_favorites(&[1, 2], "track")?;
@@ -87,20 +88,26 @@ mod tests {
     }
 
     #[test]
-    fn get_user_favorites_returns_ids() -> Result<()> {
+    fn get_user_favorites_returns_ids() -> Result<(), QobuzApiError> {
         let server = MockServer::start(200, r#"{"track_ids":[1,2]}"#)?;
         let service = make_service(&server.base_url())?;
         let favorites = service.get_user_favorites("track", Some(50), None)?;
-        ensure!(favorites.track_ids == Some(vec![1, 2]));
+        require(
+            favorites.track_ids == Some(vec![1, 2]),
+            format!("unexpected track ids: {:?}", favorites.track_ids),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn get_user_favorite_ids_returns_ids() -> Result<()> {
+    fn get_user_favorite_ids_returns_ids() -> Result<(), QobuzApiError> {
         let server = MockServer::start(200, r#"{"track_ids":[7]}"#)?;
         let service = make_service(&server.base_url())?;
         let favorites = service.get_user_favorite_ids()?;
-        ensure!(favorites.track_ids == Some(vec![7]));
+        require(
+            favorites.track_ids == Some(vec![7]),
+            format!("unexpected track ids: {:?}", favorites.track_ids),
+        )?;
         Ok(())
     }
 }

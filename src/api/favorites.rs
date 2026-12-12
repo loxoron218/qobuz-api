@@ -3,10 +3,7 @@
 #[cfg(test)]
 pub mod collection;
 
-use {
-    serde_json::Value,
-    tracing::{info, instrument, warn},
-};
+use serde_json::Value;
 
 use crate::{
     api::{
@@ -67,18 +64,13 @@ async fn modify_favorites(
     )
     .await?;
     if !response.is_object() {
-        warn!(
-            endpoint,
-            item_type, "Favorites modify endpoint returned non-object response"
+        let message = format!(
+            "Favorites modify endpoint {endpoint} for {item_type} returned non-object response"
         );
+        eprintln!("WARN: {message}");
     }
 
-    info!(
-        item_type,
-        count = item_ids.len(),
-        action = log_action,
-        "Favorites modified"
-    );
+    println!("Favorites {log_action}: {item_type} x{}", item_ids.len());
     Ok(())
 }
 
@@ -97,7 +89,6 @@ async fn modify_favorites(
 /// # Errors
 ///
 /// Returns a `QobuzApiError` if not authenticated or the API request fails.
-#[instrument(skip(service), fields(item_type, count = item_ids.len()))]
 pub async fn add_user_favorites(
     service: &QobuzApiService,
     item_ids: &[i32],
@@ -128,7 +119,6 @@ pub async fn add_user_favorites(
 /// # Errors
 ///
 /// Returns a `QobuzApiError` if not authenticated or the API request fails.
-#[instrument(skip(service), fields(item_type, count = item_ids.len()))]
 pub async fn delete_user_favorites(
     service: &QobuzApiService,
     item_ids: &[i32],
@@ -194,7 +184,6 @@ async fn fetch_user_favorites(
 /// # Errors
 ///
 /// Returns a `QobuzApiError` if not authenticated or the API request fails.
-#[instrument(skip(service), fields(item_type, limit, offset))]
 pub async fn get_user_favorites(
     service: &QobuzApiService,
     item_type: &str,
@@ -219,7 +208,6 @@ pub async fn get_user_favorites(
 /// # Errors
 ///
 /// Returns a `QobuzApiError` if not authenticated or the API request fails.
-#[instrument(skip(service))]
 pub async fn get_user_favorite_ids(
     service: &QobuzApiService,
 ) -> Result<UserFavorites, QobuzApiError> {

@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use {tokio::runtime::Runtime, tracing::info};
+use tokio::runtime::Runtime;
 
 use crate::{
     api::http_client::{HttpClient, ReqwestClient},
@@ -55,6 +55,8 @@ impl QobuzApiService {
         if app_id.is_empty() || app_secret.is_empty() {
             return Err(InitializationError {
                 message: "app_id and app_secret must be non-empty".to_string(),
+                empty_app_id: app_id.is_empty(),
+                empty_app_secret: app_secret.is_empty(),
             });
         }
 
@@ -87,7 +89,10 @@ impl QobuzApiService {
         let (app_id, app_secret) = if let Some(creds) = load_app_credentials(env_path)? {
             creds
         } else {
-            info!(path = %env_path.display(), "No .env credentials found, extracting from web player");
+            println!(
+                "No .env credentials found at {} , extracting from web player",
+                env_path.display()
+            );
 
             let rt = Runtime::new()?;
             let (id, secret) = rt.block_on(extract_from_web_player())?;
@@ -144,6 +149,7 @@ impl QobuzApiService {
             .ok_or_else(|| AuthenticationError {
                 message: "Not authenticated. Call authenticate_with_env() or login() first."
                     .to_string(),
+                user_id: None,
             })
     }
 

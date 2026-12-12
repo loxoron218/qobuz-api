@@ -25,9 +25,9 @@ macro_rules! retry_body {
                 Err($crate::errors::QobuzApiError::ApiErrorResponse { message, .. })
                     if message.contains("Invalid Request Signature") =>
                 {
-                    info!(
-                        path = stringify!($path),
-                        "Signature invalid, refreshing credentials"
+                    println!(
+                        "Signature invalid, refreshing credentials for {}",
+                        stringify!($path)
                     );
 
                     $crate::api::auth::refresh_app_credentials($self)?;

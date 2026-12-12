@@ -54,38 +54,44 @@ pub async fn search_catalog(
 
 #[cfg(test)]
 mod tests {
-    use {
-        anyhow::{Result, ensure},
-        tokio::runtime::Runtime,
-    };
+    use tokio::runtime::Runtime;
 
-    use crate::api::{
-        content::catalog::search_catalog,
-        dev_server::{MockServer, make_service},
+    use crate::{
+        api::{
+            content::catalog::search_catalog,
+            dev_server::{MockServer, make_service},
+        },
+        errors::{QobuzApiError, diagnostics::require},
     };
 
     #[test]
-    fn search_catalog_groups_all_types() -> Result<()> {
+    fn search_catalog_groups_all_types() -> Result<(), QobuzApiError> {
         let body = r#"{"albums":{"items":[],"total":0},"artists":{"items":[],"total":0},"tracks":{"items":[],"total":0},"playlists":{"items":[],"total":0}}"#;
         let server = MockServer::start_with_max_requests(200, body, 16)?;
         let service = make_service(&server.base_url())?;
         let rt = Runtime::new()?;
         let result = rt.block_on(search_catalog(&service, "Test", Some(5), None))?;
-        ensure!(result.albums.is_some());
-        ensure!(result.artists.is_some());
-        ensure!(result.tracks.is_some());
-        ensure!(result.playlists.is_some());
+        require(result.albums.is_some(), "expected albums group".into())?;
+        require(result.artists.is_some(), "expected artists group".into())?;
+        require(result.tracks.is_some(), "expected tracks group".into())?;
+        require(
+            result.playlists.is_some(),
+            "expected playlists group".into(),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn search_catalog_error_stops_all() -> Result<()> {
+    fn search_catalog_error_stops_all() -> Result<(), QobuzApiError> {
         let body = r#"{"status":"error","code":500,"message":"Fail"}"#;
         let server = MockServer::start_with_max_requests(500, body, 16)?;
         let service = make_service(&server.base_url())?;
         let rt = Runtime::new()?;
         let result = rt.block_on(search_catalog(&service, "fail", None, None));
-        ensure!(result.is_err());
+        require(
+            result.is_err(),
+            format!("expected catalog error: {result:?}"),
+        )?;
         Ok(())
     }
 }

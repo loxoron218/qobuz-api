@@ -94,10 +94,7 @@ pub fn sign_track_file_url(
 
 #[cfg(test)]
 mod tests {
-    use {
-        anyhow::{Result, ensure},
-        md5::{Digest, Md5},
-    };
+    use md5::{Digest, Md5};
 
     use crate::signing::{sign_request, sign_track_file_url, to_hex};
 
@@ -106,18 +103,17 @@ mod tests {
     }
 
     #[test]
-    fn sign_request_produces_deterministic_hash() -> Result<()> {
+    fn sign_request_produces_deterministic_hash() {
         let mut params = vec![
             ("b".to_string(), "2".to_string()),
             ("a".to_string(), "1".to_string()),
         ];
         let hash = sign_request("GET", "/test", &mut params, "secret");
-        ensure!(hash == expected_hash("GET/testa1b2secret"), "hash mismatch");
-        Ok(())
+        assert_eq!(hash, expected_hash("GET/testa1b2secret"), "hash mismatch");
     }
 
     #[test]
-    fn sign_request_sorts_params_alphabetically() -> Result<()> {
+    fn sign_request_sorts_params_alphabetically() {
         let mut params1 = vec![
             ("z".to_string(), "last".to_string()),
             ("a".to_string(), "first".to_string()),
@@ -130,27 +126,24 @@ mod tests {
         ];
         let hash1 = sign_request("GET", "/ep", &mut params1, "s");
         let hash2 = sign_request("GET", "/ep", &mut params2, "s");
-        ensure!(
-            hash1 == hash2,
+        assert_eq!(
+            hash1, hash2,
             "hashes should match regardless of input order"
         );
-        Ok(())
     }
 
     #[test]
-    fn sign_track_file_url_produces_correct_format() -> Result<()> {
+    fn sign_track_file_url_produces_correct_format() {
         let hash = sign_track_file_url(6, 12345, "1234567890", "mysecret");
         let expected =
             expected_hash("trackgetFileUrlformat_id6intentstreamtrack_id123451234567890mysecret");
-        ensure!(hash == expected, "hash mismatch");
-        Ok(())
+        assert_eq!(hash, expected, "hash mismatch");
     }
 
     #[test]
-    fn sign_request_empty_params() -> Result<()> {
+    fn sign_request_empty_params() {
         let mut params: Vec<(String, String)> = vec![];
         let hash = sign_request("POST", "/empty", &mut params, "key");
-        ensure!(hash == expected_hash("POST/emptykey"), "hash mismatch");
-        Ok(())
+        assert_eq!(hash, expected_hash("POST/emptykey"), "hash mismatch");
     }
 }

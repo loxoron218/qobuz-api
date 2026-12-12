@@ -2,7 +2,7 @@
 
 use std::{fs::write, path::Path, process::Command};
 
-use anyhow::{Result, anyhow, bail};
+use qobuz_api::errors::{QobuzApiError, QobuzApiError::UnexpectedApiResponseError};
 
 use crate::verification::ExifEntry;
 
@@ -19,14 +19,16 @@ use crate::verification::ExifEntry;
 ///
 /// # Errors
 ///
-/// Returns an error if extraction fails or the output cannot be written.
-pub fn extract_and_save_metadata(file_path: &Path, output_path: &Path) -> Result<Vec<ExifEntry>> {
+/// Returns a `QobuzApiError` if extraction fails or the output cannot be written.
+pub fn extract_and_save_metadata(
+    file_path: &Path,
+    output_path: &Path,
+) -> Result<Vec<ExifEntry>, QobuzApiError> {
     let entries = extract_metadata_exiftool(file_path)?;
     let output = Command::new("exiftool")
         .arg("-G1")
         .arg(file_path)
-        .output()
-        .map_err(|e| anyhow!("exiftool: {e}"))?;
+        .output()?;
     write(
         output_path,
         String::from_utf8_lossy(&output.stdout).as_bytes(),
@@ -46,19 +48,21 @@ pub fn extract_and_save_metadata(file_path: &Path, output_path: &Path) -> Result
 ///
 /// # Errors
 ///
-/// Returns an error if `exiftool` fails to run or exits unsuccessfully.
-pub fn extract_metadata_exiftool(file_path: &Path) -> Result<Vec<ExifEntry>> {
+/// Returns a `QobuzApiError` if `exiftool` fails to run or exits unsuccessfully.
+pub fn extract_metadata_exiftool(file_path: &Path) -> Result<Vec<ExifEntry>, QobuzApiError> {
     let output = Command::new("exiftool")
         .arg("-G1")
         .arg(file_path)
-        .output()
-        .map_err(|e| anyhow!("exiftool failed to start: {e}"))?;
+        .output()?;
     if !output.status.success() {
-        bail!(
-            "exiftool exited with {}: {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr)
-        );
+        return Err(UnexpectedApiResponseError {
+            message: format!(
+                "exiftool exited with {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            ),
+            status: None,
+        });
     }
     Ok(parse_exiftool_output(&String::from_utf8_lossy(
         &output.stdout,

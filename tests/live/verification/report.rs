@@ -2,14 +2,15 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    fmt::Write,
+    fmt::{Error, Write},
     fs::write,
     path::Path,
 };
 
-use {anyhow::Result, tracing::info};
-
-use qobuz_api::sanitize::sanitize_filename;
+use qobuz_api::{
+    errors::{QobuzApiError, QobuzApiError::UnexpectedApiResponseError},
+    sanitize::sanitize_filename,
+};
 
 use crate::verification::{
     DIRECTORY_FILENAME_IGNORED, DURATION_IGNORED, FILE_DATE_TIME_IGNORED, FILE_SIZE_IGNORED,
@@ -17,6 +18,22 @@ use crate::verification::{
     LAME_IGNORED, METADATA_TEST_DIR, PICTURE_IGNORED, ReportSummary, TestTrack, VERSION_IGNORED,
     reports_dir, track_filename_base,
 };
+
+/// Maps a formatting failure into a report error.
+///
+/// # Arguments
+///
+/// * `error` - The formatting error to wrap.
+///
+/// # Returns
+///
+/// A `QobuzApiError` describing the report write failure.
+fn report_error(error: Error) -> QobuzApiError {
+    UnexpectedApiResponseError {
+        message: format!("write comparison report: {error}"),
+        status: None,
+    }
+}
 
 /// Writes a single field difference to a markdown string.
 ///
@@ -28,9 +45,13 @@ use crate::verification::{
 ///
 /// # Returns
 ///
-/// `Ok(())` on success, or a formatting error.
-fn write_field_diff(md: &mut String, file_header: &str, diff: &FieldDifference) -> Result<()> {
-    writeln!(md, "## {file_header}")?;
+/// `Ok(())` on success.
+fn write_field_diff(
+    md: &mut String,
+    file_header: &str,
+    diff: &FieldDifference,
+) -> Result<(), QobuzApiError> {
+    writeln!(md, "## {file_header}").map_err(report_error)?;
     match diff {
         Differs {
             field: f,
@@ -40,13 +61,16 @@ fn write_field_diff(md: &mut String, file_header: &str, diff: &FieldDifference) 
             write!(
                 md,
                 "Field '{f}' differs:\n  Rust: {rust_value}\n  C#:   {csharp_value}\n\n"
-            )?;
+            )
+            .map_err(report_error)?;
         }
         OnlyInRust { field: f, value } => {
-            write!(md, "Field '{f}' exists in Rust but not in C#: {value}\n\n")?;
+            write!(md, "Field '{f}' exists in Rust but not in C#: {value}\n\n")
+                .map_err(report_error)?;
         }
         OnlyInCSharp { field: f, value } => {
-            write!(md, "Field '{f}' exists in C# but not in Rust: {value}\n\n")?;
+            write!(md, "Field '{f}' exists in C# but not in Rust: {value}\n\n")
+                .map_err(report_error)?;
         }
     }
     Ok(())
@@ -62,16 +86,16 @@ fn write_field_diff(md: &mut String, file_header: &str, diff: &FieldDifference) 
 ///
 /// # Returns
 ///
-/// `Ok(())` on success, or an I/O / formatting error.
+/// `Ok(())` on success.
 ///
 /// # Errors
 ///
-/// Returns an error if the report cannot be written.
+/// Returns a `QobuzApiError` if the report cannot be written.
 pub fn generate_comparison_report(
     track: &TestTrack,
     format_label: &str,
     diffs: &[FieldDifference],
-) -> Result<()> {
+) -> Result<(), QobuzApiError> {
     let rust_base = track_filename_base(track, format_label);
     let report_name = format!(
         "{artist}_{title}_{format_label}_{id}_vs_{csharp}.txt",
@@ -95,24 +119,27 @@ pub fn generate_comparison_report(
                 write!(
                     content,
                     "Field '{field}' differs:\n  Rust: {rust_value}\n  C#:   {csharp_value}\n"
-                )?;
+                )
+                .map_err(report_error)?;
             }
             OnlyInRust { field, value } => {
                 writeln!(
                     content,
                     "Field '{field}' exists in Rust but not in C#: {value}"
-                )?;
+                )
+                .map_err(report_error)?;
             }
             OnlyInCSharp { field, value } => {
                 writeln!(
                     content,
                     "Field '{field}' exists in C# but not in Rust: {value}"
-                )?;
+                )
+                .map_err(report_error)?;
             }
         }
     }
     write(&report_path, content)?;
-    info!(path = %report_path.display(), "Comparison report written");
+    println!("Comparison report written: {}", report_path.display());
     Ok(())
 }
 
@@ -125,15 +152,15 @@ pub fn generate_comparison_report(
 ///
 /// # Returns
 ///
-/// `Ok(())` on success, or an I/O / formatting error.
+/// `Ok(())` on success.
 ///
 /// # Errors
 ///
-/// Returns an error if the report cannot be written.
+/// Returns a `QobuzApiError` if the report cannot be written.
 pub fn generate_format_report(
     format_label: &str,
     summaries: &[(&TestTrack, ReportSummary)],
-) -> Result<()> {
+) -> Result<(), QobuzApiError> {
     let filename = format!("{format_label}_report.md");
     let path = Path::new(METADATA_TEST_DIR).join(&filename);
     let total_diff_fields = summaries
@@ -161,9 +188,9 @@ pub fn generate_format_report(
     let agg: HashMap<String, usize> = summaries
         .iter()
         .flat_map(|(_, s)| s.ignored_counts.iter())
-        .fold(HashMap::new(), |mut acc, (k, v)| {
+        .fold(HashMap::new(), |mut acc, (k, _)| {
             let count = acc.entry(k.clone()).or_default();
-            *count = count.saturating_add(*v);
+            *count = count.saturating_add(1);
             acc
         });
     write_grouped_ignored_fields(&mut md, &agg, is_mp3)?;
@@ -181,12 +208,12 @@ pub fn generate_format_report(
         }
     }
     if all_diffs.is_empty() {
-        write!(md, "No differences found for {format_label} format.\n\n")?;
+        write!(md, "No differences found for {format_label} format.\n\n").map_err(report_error)?;
     } else {
         write_field_sections(&mut md, all_diffs)?;
     }
     write(&path, md)?;
-    info!(path = %path.display(), "Format report generated");
+    println!("Format report generated: {}", path.display());
     Ok(())
 }
 
@@ -200,12 +227,12 @@ pub fn generate_format_report(
 ///
 /// # Returns
 ///
-/// `Ok(())` on success, or a formatting error.
+/// `Ok(())` on success.
 fn write_grouped_ignored_fields(
     md: &mut String,
     agg: &HashMap<String, usize>,
     is_mp3: bool,
-) -> Result<()> {
+) -> Result<(), QobuzApiError> {
     let grouped_categories: Vec<(&str, &[&str])> = if is_mp3 {
         vec![
             ("ExifTool Tags", VERSION_IGNORED),
@@ -240,7 +267,7 @@ fn write_grouped_ignored_fields(
     }
     standalone.sort_by(|a, b| a.0.cmp(b.0));
     for (field, count) in &standalone {
-        writeln!(md, "- {field}: {count}")?;
+        writeln!(md, "- {field}: {count}").map_err(report_error)?;
     }
 
     for (category_name, fields) in &grouped_categories {
@@ -251,11 +278,11 @@ fn write_grouped_ignored_fields(
         if category_entries.is_empty() {
             continue;
         }
-        writeln!(md, "- {category_name}:")?;
+        writeln!(md, "- {category_name}:").map_err(report_error)?;
         let mut sorted = category_entries;
         sorted.sort_by(|a, b| a.0.cmp(b.0));
         for (field, count) in &sorted {
-            writeln!(md, "  -> {field}: {count}")?;
+            writeln!(md, "  -> {field}: {count}").map_err(report_error)?;
         }
     }
 
@@ -271,25 +298,28 @@ fn write_grouped_ignored_fields(
 ///
 /// # Returns
 ///
-/// `Ok(())` on success, or a formatting error.
+/// `Ok(())` on success.
 fn write_field_sections(
     md: &mut String,
     all_diffs: HashMap<String, Vec<(String, FieldDifference)>>,
-) -> Result<()> {
+) -> Result<(), QobuzApiError> {
     let mut sorted: Vec<_> = all_diffs.into_iter().collect();
     sorted.sort_by(|a, b| a.0.cmp(&b.0));
     for (i, (field, diffs)) in sorted.iter().enumerate() {
-        writeln!(md, "#==================================================")?;
+        writeln!(md, "#==================================================")
+            .map_err(report_error)?;
         writeln!(
             md,
             "# {}. Field: {field}: {} Cases",
             i.saturating_add(1),
             diffs.len()
-        )?;
+        )
+        .map_err(report_error)?;
         write!(
             md,
             "#==================================================\n\n"
-        )?;
+        )
+        .map_err(report_error)?;
         for (file_header, diff) in diffs {
             write_field_diff(md, file_header, diff)?;
         }

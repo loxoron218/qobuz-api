@@ -187,87 +187,190 @@ pub fn extract_comprehensive_metadata(
 
 #[cfg(test)]
 mod tests {
-    use {
-        anyhow::{Result, ensure},
-        serde_json::from_str,
-    };
+    use serde_json::from_str;
 
     use crate::{
         api::content::{
             record_media::Image,
             records::{Album, Track},
         },
+        errors::{
+            QobuzApiError::{self, UnexpectedApiResponseError},
+            diagnostics::require,
+        },
         metadata::extractor::{best_cover_url, extract_comprehensive_metadata},
     };
 
-    fn make_track() -> Result<Track> {
+    fn make_track() -> Option<Track> {
         let json =
             r#"{"id":1,"title":"So What","track_number":1,"media_number":1,"isrc":"USPJ11001001"}"#;
-        Ok(from_str(json)?)
+        match from_str(json) {
+            Ok(track) => Some(track),
+            Err(error) => {
+                eprintln!("ERROR: failed to parse track fixture: {error}");
+                None
+            }
+        }
     }
 
-    fn make_album() -> Result<Album> {
+    fn make_album() -> Option<Album> {
         let json = r#"{"id":"123","title":"Kind of Blue","release_date_original":"1959-08-17","copyright":"(C) 1959","genre":{"id":1,"name":"Jazz"},"label":{"id":1,"name":"Columbia"},"artist":{"id":1,"name":"Miles Davis"},"image":{"small":"s","thumbnail":"t","medium":"m","large":"l","extralarge":"xl","mega":"mega"}}"#;
-        Ok(from_str(json)?)
+        match from_str(json) {
+            Ok(album) => Some(album),
+            Err(error) => {
+                eprintln!("ERROR: failed to parse album fixture: {error}");
+                None
+            }
+        }
     }
 
     #[test]
-    fn extract_all_fields() -> Result<()> {
-        let track = make_track()?;
-        let album = make_album()?;
+    fn extract_all_fields() -> Result<(), QobuzApiError> {
+        let Some(track) = make_track() else {
+            return Err(UnexpectedApiResponseError {
+                message: "expected Some track".into(),
+                status: None,
+            });
+        };
+        let Some(album) = make_album() else {
+            return Err(UnexpectedApiResponseError {
+                message: "expected Some album".into(),
+                status: None,
+            });
+        };
         let meta = extract_comprehensive_metadata(&track, Some(&album), None);
-        ensure!(meta.title.as_deref() == Some("So What"));
-        ensure!(meta.album.as_deref() == Some("Kind of Blue"));
-        ensure!(meta.album_artist_name.as_deref() == Some("Miles Davis"));
-        ensure!(meta.genre.as_deref() == Some("Jazz"));
-        ensure!(meta.album_release_date_original.as_deref() == Some("1959-08-17"));
-        ensure!(meta.copyright.is_none());
-        ensure!(meta.label.as_deref() == Some("Columbia"));
-        ensure!(meta.track_number == Some(1));
-        ensure!(meta.disc_number == Some(1));
-        ensure!(meta.isrc.as_deref() == Some("USPJ11001001"));
-        ensure!(meta.cover_art_url.as_deref() == Some("mega"));
+        require(
+            meta.title.as_deref() == Some("So What"),
+            format!("unexpected title: {:?}", meta.title),
+        )?;
+        require(
+            meta.album.as_deref() == Some("Kind of Blue"),
+            format!("unexpected album: {:?}", meta.album),
+        )?;
+        require(
+            meta.album_artist_name.as_deref() == Some("Miles Davis"),
+            format!("unexpected album artist: {:?}", meta.album_artist_name),
+        )?;
+        require(
+            meta.genre.as_deref() == Some("Jazz"),
+            format!("unexpected genre: {:?}", meta.genre),
+        )?;
+        require(
+            meta.album_release_date_original.as_deref() == Some("1959-08-17"),
+            format!(
+                "unexpected release date: {:?}",
+                meta.album_release_date_original
+            ),
+        )?;
+        require(
+            meta.copyright.is_none(),
+            format!("expected no copyright: {:?}", meta.copyright),
+        )?;
+        require(
+            meta.label.as_deref() == Some("Columbia"),
+            format!("unexpected label: {:?}", meta.label),
+        )?;
+        require(
+            meta.track_number == Some(1),
+            format!("unexpected track number: {:?}", meta.track_number),
+        )?;
+        require(
+            meta.disc_number == Some(1),
+            format!("unexpected disc number: {:?}", meta.disc_number),
+        )?;
+        require(
+            meta.isrc.as_deref() == Some("USPJ11001001"),
+            format!("unexpected isrc: {:?}", meta.isrc),
+        )?;
+        require(
+            meta.cover_art_url.as_deref() == Some("mega"),
+            format!("unexpected cover art url: {:?}", meta.cover_art_url),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn extract_with_no_album() -> Result<()> {
-        let track = make_track()?;
+    fn extract_with_no_album() -> Result<(), QobuzApiError> {
+        let Some(track) = make_track() else {
+            return Err(UnexpectedApiResponseError {
+                message: "expected Some track".into(),
+                status: None,
+            });
+        };
         let meta = extract_comprehensive_metadata(&track, None, None);
-        ensure!(meta.album.is_none());
-        ensure!(meta.album_artist_name.is_none());
-        ensure!(meta.genre.is_none());
-        ensure!(meta.cover_art_url.is_none());
-        ensure!(meta.title.as_deref() == Some("So What"));
+        require(
+            meta.album.is_none(),
+            format!("expected no album: {:?}", meta.album),
+        )?;
+        require(
+            meta.album_artist_name.is_none(),
+            format!("expected no album artist: {:?}", meta.album_artist_name),
+        )?;
+        require(
+            meta.genre.is_none(),
+            format!("expected no genre: {:?}", meta.genre),
+        )?;
+        require(
+            meta.cover_art_url.is_none(),
+            format!("expected no cover art url: {:?}", meta.cover_art_url),
+        )?;
+        require(
+            meta.title.as_deref() == Some("So What"),
+            format!("unexpected title: {:?}", meta.title),
+        )?;
         Ok(())
     }
 
     #[test]
-    fn cover_art_priority() -> Result<()> {
+    fn cover_art_priority() -> Result<(), QobuzApiError> {
         let image = Image {
             small: Some("s".into()),
             ..Image::default()
         };
-        ensure!(best_cover_url(&image) == Some("s".to_string()));
+        let url = best_cover_url(&image);
+        require(
+            url == Some("s".to_string()),
+            format!("unexpected cover url: {url:?}"),
+        )?;
 
         let image = Image {
             small: Some("s".into()),
             large: Some("l".into()),
             ..Image::default()
         };
-        ensure!(best_cover_url(&image) == Some("l".to_string()));
+        let url = best_cover_url(&image);
+        require(
+            url == Some("l".to_string()),
+            format!("unexpected cover url: {url:?}"),
+        )?;
 
         let image = Image::default();
-        ensure!(best_cover_url(&image).is_none());
+        let url = best_cover_url(&image);
+        require(url.is_none(), format!("expected no cover url: {url:?}"))?;
         Ok(())
     }
 
     #[test]
-    fn special_characters_preserved() -> Result<()> {
+    fn special_characters_preserved() -> Result<(), QobuzApiError> {
         let json = r#"{"id":4,"title":"Café Résumé — Über","track_number":1}"#;
-        let track: Track = from_str(json)?;
+        let track: Option<Track> = match from_str(json) {
+            Ok(track) => Some(track),
+            Err(error) => {
+                eprintln!("ERROR: failed to parse track fixture: {error}");
+                None
+            }
+        };
+        let Some(track) = track else {
+            return Err(UnexpectedApiResponseError {
+                message: "expected Some track".into(),
+                status: None,
+            });
+        };
         let meta = extract_comprehensive_metadata(&track, None, None);
-        ensure!(meta.title.as_deref() == Some("Café Résumé — Über"));
+        require(
+            meta.title.as_deref() == Some("Café Résumé — Über"),
+            format!("unexpected title: {:?}", meta.title),
+        )?;
         Ok(())
     }
 }
