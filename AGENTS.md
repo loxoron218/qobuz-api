@@ -61,21 +61,7 @@ Group modules by capability/domain. On name collisions, prefer a precise, non-va
 
 ### 2. Error Handling
 
-Library crates use typed enums: `#[derive(Debug)]` plus a hand-written `Display`, `std::error::Error` with `source()`, and explicit `From` impls. Variants carry typed context and keep the cause; no `String`-only payloads. Add context with `map_err` (e.g. attaching a `PathBuf`); use `From` only where no extra context is needed.
-
-Tests use `assert!` / `assert_eq!` and return `()`; a `Result`-returning test uses a concrete typed error or `Box<dyn std::error::Error>`), with no helper macros:
-
-```rust
-#[test]
-fn process_item_success() {
-    let service = make_service();
-    assert_eq!(
-        service.process(ItemId(1)),
-        Some((2, PathBuf::from("/data/item_two"))),
-        "next item after ItemId(1)"
-    );
-}
-```
+Library crates use typed enums: `#[derive(Debug)]` plus a hand-written `Display`, `std::error::Error` with `source()`, and explicit `From` impls. Variants carry typed context and keep the cause. Add context with `map_err` (e.g. attaching a `PathBuf`); use `From` only where no extra context is needed.
 
 Rules: errors in async (Tokio) tasks must be `Send + Sync + 'static`. Binaries use a top-level error enum or `Box<dyn std::error::Error + Send + Sync + 'static>`, report the `Display` + `source()` chain on the locked stderr handle (`std::io::stderr`, handling the write `Result`).
 
@@ -88,7 +74,6 @@ Use the first abstraction that fits — never reach lower for convenience:
 3. `RwLock` (read-heavy) / `Mutex`: 0 alloc, ~3–15 cycles.
 4. `Cow<'a, T>`: 0 alloc on borrowed path. Read-heavy, rarely mutated.
 5. `Box<T>`: 1 alloc. Only to transfer large `Send` values across threads.
-6. `Arc<T>`: 1 alloc + ~10–30 cycles per clone/drop. Last resort for dynamic lifetimes only.
 
 Keep lock scopes minimal and explicit — short critical sections in `{ ... }` blocks, `drop(lock)` before further work. Do not perform I/O or event dispatch while holding a lock:
 
