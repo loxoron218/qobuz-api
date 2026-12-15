@@ -54,44 +54,51 @@ pub async fn search_catalog(
 
 #[cfg(test)]
 mod tests {
-    use tokio::runtime::Runtime;
 
-    use crate::{
-        api::{
-            content::catalog::search_catalog,
-            dev_server::{MockServer, make_service},
-        },
-        errors::{QobuzApiError, diagnostics::require},
+    use crate::api::{
+        content::catalog::search_catalog, dev_server::setup_mock_runtime_service_with_requests,
     };
 
-    #[test]
-    fn search_catalog_groups_all_types() -> Result<(), QobuzApiError> {
+    fn exercise_search_catalog_groups_all_types() -> Option<()> {
         let body = r#"{"albums":{"items":[],"total":0},"artists":{"items":[],"total":0},"tracks":{"items":[],"total":0},"playlists":{"items":[],"total":0}}"#;
-        let server = MockServer::start_with_max_requests(200, body, 16)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(search_catalog(&service, "Test", Some(5), None))?;
-        require(result.albums.is_some(), "expected albums group".into())?;
-        require(result.artists.is_some(), "expected artists group".into())?;
-        require(result.tracks.is_some(), "expected tracks group".into())?;
-        require(
-            result.playlists.is_some(),
-            "expected playlists group".into(),
-        )?;
-        Ok(())
+        let (_, service, rt) = setup_mock_runtime_service_with_requests(200, body, 16)?;
+        let res_4 = rt.block_on(search_catalog(&service, "Test", Some(5), None));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(result) = res_4 else {
+            return None;
+        };
+        assert!(result.albums.is_some(), "{}", "expected albums group");
+        assert!(result.artists.is_some(), "{}", "expected artists group");
+        assert!(result.tracks.is_some(), "{}", "expected tracks group");
+        assert!(result.playlists.is_some(), "{}", "expected playlists group");
+        Some(())
+    }
+
+    fn exercise_search_catalog_error_stops_all() -> Option<()> {
+        let body = r#"{"status":"error","code":500,"message":"Fail"}"#;
+        let (_, service, rt) = setup_mock_runtime_service_with_requests(500, body, 16)?;
+        let result = rt.block_on(search_catalog(&service, "fail", None, None));
+        assert!(
+            result.is_err(),
+            "{}",
+            format!("expected catalog error: {result:?}")
+        );
+        Some(())
     }
 
     #[test]
-    fn search_catalog_error_stops_all() -> Result<(), QobuzApiError> {
-        let body = r#"{"status":"error","code":500,"message":"Fail"}"#;
-        let server = MockServer::start_with_max_requests(500, body, 16)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(search_catalog(&service, "fail", None, None));
-        require(
-            result.is_err(),
-            format!("expected catalog error: {result:?}"),
-        )?;
-        Ok(())
+    fn search_catalog_groups_all_types() {
+        assert!(
+            exercise_search_catalog_groups_all_types().is_some(),
+            "search_catalog_groups_all_types must verify"
+        );
+    }
+
+    #[test]
+    fn search_catalog_error_stops_all() {
+        assert!(
+            exercise_search_catalog_error_stops_all().is_some(),
+            "search_catalog_error_stops_all must verify"
+        );
     }
 }

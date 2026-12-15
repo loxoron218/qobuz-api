@@ -15,6 +15,9 @@ pub mod records;
 pub mod stream;
 pub mod tracks;
 
+#[cfg(test)]
+mod persistence_verification;
+
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use serde::de::DeserializeOwned;
@@ -247,63 +250,78 @@ mod tests {
 
     use crate::{
         api::content::{check_cancel, fetch_with_cancel},
-        errors::{
-            QobuzApiError::{self, Canceled, UnexpectedApiResponseError},
-            diagnostics::require,
-        },
+        errors::QobuzApiError::{self, Canceled},
     };
 
-    #[test]
-    fn check_cancel_without_flag_succeeds() -> Result<(), QobuzApiError> {
-        check_cancel(None)?;
-        Ok(())
+    async fn ready_seven() -> Result<i32, QobuzApiError> {
+        Ok(7)
+    }
+
+    fn exercise_fetch_with_cancel_returns_value() -> Option<()> {
+        let res_1 = Runtime::new();
+        assert!(res_1.is_ok(), "new must succeed: {res_1:?}");
+        let Ok(rt) = res_1 else {
+            return None;
+        };
+        let res_2 = rt.block_on(fetch_with_cancel(None, ready_seven));
+        assert!(res_2.is_ok(), "block_on must succeed: {res_2:?}");
+        let Ok(value) = res_2 else {
+            return None;
+        };
+        assert!(
+            value == 7,
+            "{}",
+            format!("unexpected fetch value: {value:?} != {:?}", 7)
+        );
+        Some(())
+    }
+
+    fn exercise_fetch_with_cancel_respects_cancel() -> Option<()> {
+        let cancel = AtomicBool::new(true);
+        let res_1 = Runtime::new();
+        assert!(res_1.is_ok(), "new must succeed: {res_1:?}");
+        let Ok(rt) = res_1 else {
+            return None;
+        };
+        let result = rt.block_on(fetch_with_cancel(Some(&cancel), ready_seven));
+        assert!(
+            result.is_err(),
+            "{}",
+            format!("expected canceled error: {result:?}")
+        );
+        Some(())
     }
 
     #[test]
-    fn check_cancel_with_flag_fails() -> Result<(), QobuzApiError> {
+    fn check_cancel_without_flag_succeeds() {
+        let res_1 = check_cancel(None);
+        assert!(res_1.is_ok(), "check_cancel must succeed: {res_1:?}");
+    }
+
+    #[test]
+    fn check_cancel_with_flag_fails() {
         let cancel = AtomicBool::new(true);
         let result = check_cancel(Some(&cancel));
-        require(
-            result.is_err(),
-            format!("expected canceled error: {result:?}"),
-        )?;
-        let Err(error) = result else {
-            return Err(UnexpectedApiResponseError {
-                message: "expected error".into(),
-                status: None,
-            });
-        };
-        require(
-            matches!(error, Canceled),
-            format!("expected canceled error: {error:?}"),
-        )?;
-        Ok(())
+        assert!(
+            matches!(result, Err(Canceled)),
+            "{}",
+            format!("expected canceled error: {result:?}")
+        );
     }
 
     #[test]
-    fn fetch_with_cancel_returns_value() -> Result<(), QobuzApiError> {
-        let rt = Runtime::new()?;
-        let value = rt.block_on(fetch_with_cancel(None, async || {
-            Ok::<i32, QobuzApiError>(7)
-        }))?;
-        require(
-            value == 7,
-            format!("unexpected fetch value: {value:?} != {:?}", 7),
-        )?;
-        Ok(())
+    fn fetch_with_cancel_returns_value() {
+        assert!(
+            exercise_fetch_with_cancel_returns_value().is_some(),
+            "fetch_with_cancel_returns_value must verify"
+        );
     }
 
     #[test]
-    fn fetch_with_cancel_respects_cancel() -> Result<(), QobuzApiError> {
-        let cancel = AtomicBool::new(true);
-        let rt = Runtime::new()?;
-        let result = rt.block_on(fetch_with_cancel(Some(&cancel), async || {
-            Ok::<i32, QobuzApiError>(7)
-        }));
-        require(
-            result.is_err(),
-            format!("expected canceled error: {result:?}"),
-        )?;
-        Ok(())
+    fn fetch_with_cancel_respects_cancel() {
+        assert!(
+            exercise_fetch_with_cancel_respects_cancel().is_some(),
+            "fetch_with_cancel_respects_cancel must verify"
+        );
     }
 }

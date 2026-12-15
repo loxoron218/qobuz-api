@@ -66,48 +66,87 @@ impl QobuzApiService {
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        api::dev_server::{MockServer, make_service},
-        errors::{QobuzApiError, diagnostics::require},
-    };
+    use crate::api::dev_server::setup_mock_service;
 
-    #[test]
-    fn add_user_favorites_succeeds() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(200, "{}")?;
-        let service = make_service(&server.base_url())?;
-        service.add_user_favorites(&[1, 2], "track")?;
-        Ok(())
+    fn exercise_add_user_favorites_succeeds() -> Option<()> {
+        let (_, service) = setup_mock_service(200, "{}", true)?;
+        let res_3 = service.add_user_favorites(&[1, 2], "track");
+        assert!(res_3.is_ok(), "add_user_favorites must succeed: {res_3:?}");
+        Some(())
     }
 
-    #[test]
-    fn delete_user_favorites_succeeds() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(200, "{}")?;
-        let service = make_service(&server.base_url())?;
-        service.delete_user_favorites(&[1, 2], "track")?;
-        Ok(())
+    fn exercise_delete_user_favorites_succeeds() -> Option<()> {
+        let (_, service) = setup_mock_service(200, "{}", true)?;
+        let res_3 = service.delete_user_favorites(&[1, 2], "track");
+        assert!(
+            res_3.is_ok(),
+            "delete_user_favorites must succeed: {res_3:?}"
+        );
+        Some(())
     }
 
-    #[test]
-    fn get_user_favorites_returns_ids() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(200, r#"{"track_ids":[1,2]}"#)?;
-        let service = make_service(&server.base_url())?;
-        let favorites = service.get_user_favorites("track", Some(50), None)?;
-        require(
+    fn exercise_get_user_favorites_returns_ids() -> Option<()> {
+        let (_, service) = setup_mock_service(200, r#"{"track_ids":[1,2]}"#, true)?;
+        let res_3 = service.get_user_favorites("track", Some(50), None);
+        assert!(res_3.is_ok(), "get_user_favorites must succeed: {res_3:?}");
+        let Ok(favorites) = res_3 else {
+            return None;
+        };
+        assert!(
             favorites.track_ids == Some(vec![1, 2]),
-            format!("unexpected track ids: {:?}", favorites.track_ids),
-        )?;
-        Ok(())
+            "{}",
+            format!("unexpected track ids: {:?}", favorites.track_ids)
+        );
+        Some(())
+    }
+
+    fn exercise_get_user_favorite_ids_returns_ids() -> Option<()> {
+        let (_, service) = setup_mock_service(200, r#"{"track_ids":[7]}"#, true)?;
+        let res_3 = service.get_user_favorite_ids();
+        assert!(
+            res_3.is_ok(),
+            "get_user_favorite_ids must succeed: {res_3:?}"
+        );
+        let Ok(favorites) = res_3 else {
+            return None;
+        };
+        assert!(
+            favorites.track_ids == Some(vec![7]),
+            "{}",
+            format!("unexpected track ids: {:?}", favorites.track_ids)
+        );
+        Some(())
     }
 
     #[test]
-    fn get_user_favorite_ids_returns_ids() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(200, r#"{"track_ids":[7]}"#)?;
-        let service = make_service(&server.base_url())?;
-        let favorites = service.get_user_favorite_ids()?;
-        require(
-            favorites.track_ids == Some(vec![7]),
-            format!("unexpected track ids: {:?}", favorites.track_ids),
-        )?;
-        Ok(())
+    fn add_user_favorites_succeeds() {
+        assert!(
+            exercise_add_user_favorites_succeeds().is_some(),
+            "add_user_favorites_succeeds must verify"
+        );
+    }
+
+    #[test]
+    fn delete_user_favorites_succeeds() {
+        assert!(
+            exercise_delete_user_favorites_succeeds().is_some(),
+            "delete_user_favorites_succeeds must verify"
+        );
+    }
+
+    #[test]
+    fn get_user_favorites_returns_ids() {
+        assert!(
+            exercise_get_user_favorites_returns_ids().is_some(),
+            "get_user_favorites_returns_ids must verify"
+        );
+    }
+
+    #[test]
+    fn get_user_favorite_ids_returns_ids() {
+        assert!(
+            exercise_get_user_favorite_ids_returns_ids().is_some(),
+            "get_user_favorite_ids_returns_ids must verify"
+        );
     }
 }

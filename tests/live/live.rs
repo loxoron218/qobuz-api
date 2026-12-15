@@ -23,7 +23,7 @@ use qobuz_api::{
     credentials::parse_env_file,
     errors::{
         CredentialStage::EnvFile,
-        QobuzApiError::{self, CredentialsError, UnexpectedApiResponseError},
+        QobuzApiError::{self, CredentialsError},
     },
 };
 
@@ -154,30 +154,6 @@ fn load_env_file_at(path: &Path) -> Result<HashMap<String, String>, QobuzApiErro
             message: format!("Failed to parse .env: {e}"),
             stage: EnvFile,
         })
-}
-
-/// Checks a live-test precondition, producing a typed error on failure.
-///
-/// # Arguments
-///
-/// * `condition` - Precondition that must be true to continue.
-/// * `message` - Context describing what was expected when `condition` is false.
-///
-/// # Returns
-///
-/// `Ok(())` if `condition` is true, otherwise `Err` with the given context.
-///
-/// # Errors
-///
-/// Fails with `UnexpectedApiResponseError` carrying `message` if `condition` is false.
-pub fn require(condition: bool, message: String) -> Result<(), QobuzApiError> {
-    if !condition {
-        return Err(UnexpectedApiResponseError {
-            message,
-            status: None,
-        });
-    }
-    Ok(())
 }
 
 /// Initializes logging for tests.

@@ -87,105 +87,161 @@ impl QobuzApiService {
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        api::{
-            dev_server::{MockServer, make_service},
-            service_state::QobuzApiService,
-        },
-        errors::{
-            QobuzApiError::{self, UnexpectedApiResponseError},
-            diagnostics::require,
-        },
-    };
+    use crate::api::dev_server::setup_mock_service;
 
-    #[test]
-    fn get_album_delegate_returns_details() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(
+    fn exercise_get_album_delegate_returns_details() -> Option<()> {
+        let (_, service) = setup_mock_service(
             200,
             r#"{"id":"sr9999","title":"Blue Train","tracks_count":11}"#,
+            true,
         )?;
-        let service: QobuzApiService = make_service(&server.base_url())?;
-        let album = service.get_album("sr9999", None)?;
-        require(
+        let res_3 = service.get_album("sr9999", None);
+        assert!(res_3.is_ok(), "get_album must succeed: {res_3:?}");
+        let Ok(album) = res_3 else {
+            return None;
+        };
+        assert!(
             album.title.as_deref() == Some("Blue Train"),
-            format!("unexpected album title: {:?}", album.title),
-        )?;
-        require(
+            "{}",
+            format!("unexpected album title: {:?}", album.title)
+        );
+        assert!(
             album.tracks_count == Some(11),
-            format!("unexpected tracks count: {:?}", album.tracks_count),
-        )?;
-        Ok(())
+            "{}",
+            format!("unexpected tracks count: {:?}", album.tracks_count)
+        );
+        Some(())
     }
 
-    #[test]
-    fn get_artist_delegate_returns_details() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(200, r#"{"id":99,"name":"Miles Davis"}"#)?;
-        let service = make_service(&server.base_url())?;
-        let artist = service.get_artist(99, None)?;
-        require(
+    fn exercise_get_artist_delegate_returns_details() -> Option<()> {
+        let (_, service) = setup_mock_service(200, r#"{"id":99,"name":"Miles Davis"}"#, true)?;
+        let res_3 = service.get_artist(99, None);
+        assert!(res_3.is_ok(), "get_artist must succeed: {res_3:?}");
+        let Ok(artist) = res_3 else {
+            return None;
+        };
+        assert!(
             artist.name.as_deref() == Some("Miles Davis"),
-            format!("unexpected artist name: {:?}", artist.name),
-        )?;
-        Ok(())
+            "{}",
+            format!("unexpected artist name: {:?}", artist.name)
+        );
+        Some(())
     }
 
-    #[test]
-    fn get_track_delegate_returns_details() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(200, r#"{"id":77,"title":"So What"}"#)?;
-        let service = make_service(&server.base_url())?;
-        let track = service.get_track(77)?;
-        require(
+    fn exercise_get_track_delegate_returns_details() -> Option<()> {
+        let (_, service) = setup_mock_service(200, r#"{"id":77,"title":"So What"}"#, true)?;
+        let res_3 = service.get_track(77);
+        assert!(res_3.is_ok(), "get_track must succeed: {res_3:?}");
+        let Ok(track) = res_3 else {
+            return None;
+        };
+        assert!(
             track.title.as_deref() == Some("So What"),
-            format!("unexpected track title: {:?}", track.title),
-        )?;
-        Ok(())
+            "{}",
+            format!("unexpected track title: {:?}", track.title)
+        );
+        Some(())
     }
 
-    #[test]
-    fn get_playlist_delegate_returns_details() -> Result<(), QobuzApiError> {
-        let server =
-            MockServer::start(200, r#"{"id":"pl7","name":"Late Night","tracks_count":3}"#)?;
-        let service = make_service(&server.base_url())?;
-        let playlist = service.get_playlist("pl7", Some("tracks"))?;
-        require(
+    fn exercise_get_playlist_delegate_returns_details() -> Option<()> {
+        let (_, service) = setup_mock_service(
+            200,
+            r#"{"id":"pl7","name":"Late Night","tracks_count":3}"#,
+            true,
+        )?;
+        let res_3 = service.get_playlist("pl7", Some("tracks"));
+        assert!(res_3.is_ok(), "get_playlist must succeed: {res_3:?}");
+        let Ok(playlist) = res_3 else {
+            return None;
+        };
+        assert!(
             playlist.name.as_deref() == Some("Late Night"),
-            format!("unexpected playlist name: {:?}", playlist.name),
-        )?;
-        require(
+            "{}",
+            format!("unexpected playlist name: {:?}", playlist.name)
+        );
+        assert!(
             playlist.tracks_count == Some(3),
-            format!("unexpected tracks count: {:?}", playlist.tracks_count),
-        )?;
-        Ok(())
+            "{}",
+            format!("unexpected tracks count: {:?}", playlist.tracks_count)
+        );
+        Some(())
     }
 
-    #[test]
-    fn get_release_list_delegate_returns_albums() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(
+    fn exercise_get_release_list_delegate_returns_albums() -> Option<()> {
+        let (_, service) = setup_mock_service(
             200,
             r#"{"items":[{"id":"b2","title":"Kind of Blue"}],"total":1}"#,
+            true,
         )?;
-        let service = make_service(&server.base_url())?;
-        let result = service.get_release_list(99, Some(10), None)?;
-        require(
+        let res_3 = service.get_release_list(99, Some(10), None);
+        assert!(res_3.is_ok(), "get_release_list must succeed: {res_3:?}");
+        let Ok(result) = res_3 else {
+            return None;
+        };
+        assert!(
             result.total == Some(1),
+            "{}",
             format!(
                 "get_release_list_delegate expected total 1: {:?} != {:?}",
                 result.total,
                 Some(1)
-            ),
-        )?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "get_release_list_delegate_returns_albums missing items".into(),
-            status: None,
-        })?;
-        require(
+            )
+        );
+        assert!(
+            result.items.is_some(),
+            "get_release_list_delegate_returns_albums missing items"
+        );
+        let items = result.items?;
+        assert!(
             items.len() == 1,
-            format!("expected one release: {:?} != {:?}", items.len(), 1),
-        )?;
-        require(
+            "{}",
+            format!("expected one release: {:?} != {:?}", items.len(), 1)
+        );
+        assert!(
             items.first().and_then(|i| i.title.as_deref()) == Some("Kind of Blue"),
-            format!("get_release_list_delegate unexpected album title: {items:?}"),
-        )?;
-        Ok(())
+            "{}",
+            format!("get_release_list_delegate unexpected album title: {items:?}")
+        );
+        Some(())
+    }
+
+    #[test]
+    fn get_album_delegate_returns_details() {
+        assert!(
+            exercise_get_album_delegate_returns_details().is_some(),
+            "get_album_delegate_returns_details must verify"
+        );
+    }
+
+    #[test]
+    fn get_artist_delegate_returns_details() {
+        assert!(
+            exercise_get_artist_delegate_returns_details().is_some(),
+            "get_artist_delegate_returns_details must verify"
+        );
+    }
+
+    #[test]
+    fn get_track_delegate_returns_details() {
+        assert!(
+            exercise_get_track_delegate_returns_details().is_some(),
+            "get_track_delegate_returns_details must verify"
+        );
+    }
+
+    #[test]
+    fn get_playlist_delegate_returns_details() {
+        assert!(
+            exercise_get_playlist_delegate_returns_details().is_some(),
+            "get_playlist_delegate_returns_details must verify"
+        );
+    }
+
+    #[test]
+    fn get_release_list_delegate_returns_albums() {
+        assert!(
+            exercise_get_release_list_delegate_returns_albums().is_some(),
+            "get_release_list_delegate_returns_albums must verify"
+        );
     }
 }

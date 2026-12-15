@@ -2,7 +2,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, atomic::AtomicBool},
+    sync::atomic::AtomicBool,
 };
 
 use crate::{
@@ -48,9 +48,9 @@ pub async fn download_artist(
     output_dir: &Path,
     config: Option<&MetadataConfig>,
     concurrency: Option<usize>,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Vec<PathBuf>, QobuzApiError> {
-    let releases = fetch_with_cancel(cancel.as_deref(), || {
+    let releases = fetch_with_cancel(cancel, || {
         get_release_list(service, artist_id, Some(50), None)
     })
     .await?;
@@ -66,7 +66,7 @@ pub async fn download_artist(
     let mut all_paths = Vec::new();
 
     for album_info in &album_items {
-        check_cancel(cancel.as_deref())?;
+        check_cancel(cancel)?;
 
         let Some(album_id) = &album_info.id else {
             continue;
@@ -79,7 +79,7 @@ pub async fn download_artist(
             output_dir,
             config,
             concurrency,
-            cancel.clone(),
+            cancel,
         )
         .await?;
 

@@ -7,13 +7,14 @@ use std::{
     time::Duration,
 };
 
+use tokio::runtime::Runtime;
+
 use crate::{
     api::{http_client::ReqwestClient, service_state::QobuzApiService},
     errors::QobuzApiError::{self, InitializationError},
 };
 
 /// Asserts that a search result block contains an empty item list.
-///
 /// Asserts items are present and empty; returns from the calling test on failure.
 #[macro_export]
 macro_rules! assert_empty_search {
@@ -37,7 +38,6 @@ macro_rules! assert_empty_search {
 }
 
 /// Runs a search function against a mock server and asserts empty results.
-///
 /// Spins up a mock server with the given body and checks the search output.
 /// Asserts on failure and returns from the calling test.
 #[macro_export]
@@ -69,7 +69,6 @@ macro_rules! assert_empty_search_test {
 }
 
 /// Sets up a mock server, service, and Tokio runtime for tests.
-///
 /// Binds the identifiers to a mock server, authenticated service, and runtime.
 /// Asserts on failure and returns from the calling test.
 #[macro_export]
@@ -106,16 +105,8 @@ pub struct MockServer {
 }
 
 impl MockServer {
-    /// Starts a mock server returning the given status and body.
-    ///
-    /// # Arguments
-    ///
-    /// * `status` - HTTP status code to return.
-    /// * `body` - Response body to return.
-    ///
-    /// # Returns
-    ///
-    /// A running mock server.
+    /// Starts a mock server returning the given status and body (`status`, `body`).
+    /// A running mock server is returned.
     ///
     /// # Errors
     ///
@@ -124,17 +115,8 @@ impl MockServer {
         Self::start_with_max_requests(status, body, 4)
     }
 
-    /// Starts a mock server handling up to `max_requests` requests.
-    ///
-    /// # Arguments
-    ///
-    /// * `status` - HTTP status code to return.
-    /// * `body` - Response body to return.
-    /// * `max_requests` - Maximum requests to serve.
-    ///
-    /// # Returns
-    ///
-    /// A running mock server.
+    /// Starts a mock server handling up to `max_requests` requests (`status`, `body`).
+    /// A running mock server is returned.
     ///
     /// # Errors
     ///
@@ -213,16 +195,8 @@ impl SequentialMockServer {
     }
 }
 
-/// Formats a minimal HTTP JSON response for mock servers.
-///
-/// # Arguments
-///
-/// * `status` - HTTP status code to return.
-/// * `body` - Response body to return.
-///
-/// # Returns
-///
-/// Raw HTTP response bytes.
+/// Formats a minimal HTTP JSON response for mock servers (`status`, `body`).
+/// Raw HTTP response bytes are returned.
 fn format_json_response(status: u16, body: &str) -> Vec<u8> {
     format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: \
@@ -232,31 +206,15 @@ fn format_json_response(status: u16, body: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-/// Builds a base URL for a bound mock server address.
-///
-/// # Arguments
-///
-/// * `addr` - Socket address of the mock server.
-///
-/// # Returns
-///
-/// Base URL string pointing at the mock server.
+/// Builds a base URL for a bound mock server address (`addr`).
+/// The base URL string is returned.
 fn socket_base_url(addr: &SocketAddr) -> String {
     format!("http://127.0.0.1:{}", addr.port())
 }
 
-/// Creates an authenticated test service pointing at the mock server.
-///
-/// # Arguments
-///
-/// * `base_url` - Base URL of the mock server.
-///
-/// # Returns
-///
-/// An authenticated test service.
-///
+/// Creates an authenticated test service pointing at the mock server (`base_url`).
+/// An authenticated test service is returned.
 /// # Errors
-///
 /// Returns an error if the HTTP client cannot be created.
 pub fn make_service(base_url: &str) -> Result<QobuzApiService, QobuzApiError> {
     let client = ReqwestClient::new("test-app-id")?;
@@ -265,30 +223,103 @@ pub fn make_service(base_url: &str) -> Result<QobuzApiService, QobuzApiError> {
     Ok(svc)
 }
 
-/// Creates an unauthenticated test service pointing at the mock server.
-///
-/// # Arguments
-///
-/// * `base_url` - Base URL of the mock server.
-///
-/// # Returns
-///
-/// A test service without an auth token.
-///
+/// Creates an unauthenticated test service pointing at the mock server (`base_url`).
+/// A test service without an auth token is returned.
 /// # Errors
-///
 /// Returns an error if the HTTP client cannot be created.
 pub fn make_service_without_auth(base_url: &str) -> Result<QobuzApiService, QobuzApiError> {
     let client = ReqwestClient::new("test-app-id")?;
     Ok(QobuzApiService::new_test(client.into_boxed(), base_url))
 }
 
-/// Serves a single mock HTTP response on a stream.
-///
+/// Starts a mock server and builds a service against it, for tests (`status`, `body`,
+/// `authenticated`). `None` is returned if the server or service could not be created.
+#[must_use]
+pub fn setup_mock_service(
+    status: u16,
+    body: &str,
+    authenticated: bool,
+) -> Option<(MockServer, QobuzApiService)> {
+    setup_mock_service_with_requests(status, body, authenticated, 4)
+}
+
+/// Starts a mock server with a request budget and builds a service from it.
 /// # Arguments
-///
-/// * `stream` - TCP stream to serve the response on.
-/// * `response` - Raw HTTP response bytes to write.
+/// * `status` - HTTP status code for the mock response.
+/// * `body` - Response body for the mock server.
+/// * `authenticated` - Whether to build an authenticated service.
+/// * `max_requests` - Maximum requests the server handles.
+/// # Returns
+/// `None` if the server or service could not be created.
+/// # Panics
+/// Panics if the mock server or service cannot be created.
+#[must_use]
+pub fn setup_mock_service_with_requests(
+    status: u16,
+    body: &str,
+    authenticated: bool,
+    max_requests: usize,
+) -> Option<(MockServer, QobuzApiService)> {
+    let res_1 = MockServer::start_with_max_requests(status, body, max_requests);
+    assert!(
+        res_1.is_ok(),
+        "start_with_max_requests must succeed: {res_1:?}"
+    );
+    let Ok(server) = res_1 else {
+        return None;
+    };
+    let make = if authenticated {
+        make_service
+    } else {
+        make_service_without_auth
+    };
+    let res_2 = make(&server.base_url());
+    assert!(res_2.is_ok(), "make_service must succeed: {res_2:?}");
+    let Ok(service) = res_2 else {
+        return None;
+    };
+    Some((server, service))
+}
+
+/// Starts a mock server, builds an authenticated service, and a runtime.
+/// # Arguments
+/// * `status` - HTTP status code for the mock response.
+/// * `body` - Response body for the mock server.
+/// # Returns
+/// `None` if any of the components could not be created.
+#[must_use]
+pub fn setup_mock_runtime_service(
+    status: u16,
+    body: &str,
+) -> Option<(MockServer, QobuzApiService, Runtime)> {
+    setup_mock_runtime_service_with_requests(status, body, 4)
+}
+
+/// Starts a budgeted mock server, an authenticated service, and a runtime.
+/// # Arguments
+/// * `status` - HTTP status code for the mock response.
+/// * `body` - Response body for the mock server.
+/// * `max_requests` - Maximum requests the server handles.
+/// # Returns
+/// `None` if any of the components could not be created.
+/// # Panics
+/// Panics if any component cannot be created.
+#[must_use]
+pub fn setup_mock_runtime_service_with_requests(
+    status: u16,
+    body: &str,
+    max_requests: usize,
+) -> Option<(MockServer, QobuzApiService, Runtime)> {
+    let (server, service) = setup_mock_service_with_requests(status, body, true, max_requests)?;
+    let res_1 = Runtime::new();
+    assert!(res_1.is_ok(), "Runtime::new must succeed: {res_1:?}");
+    let Ok(runtime) = res_1 else {
+        return None;
+    };
+    Some((server, service, runtime))
+}
+
+/// Serves a single mock HTTP response on a stream (`stream`, `response`).
 fn serve_response(mut stream: TcpStream, response: &[u8]) {
     let mut buf = [0u8; 8192];
     drop(stream.read(&mut buf));
@@ -296,13 +327,7 @@ fn serve_response(mut stream: TcpStream, response: &[u8]) {
     drop(stream.flush());
 }
 
-/// Serves a mock response for up to `max_requests` connections.
-///
-/// # Arguments
-///
-/// * `listener` - TCP listener to accept connections on.
-/// * `bytes` - Raw HTTP response bytes to serve.
-/// * `max_requests` - Maximum requests to serve.
+/// Serves a mock response for up to `max_requests` connections (`listener`, `bytes`).
 fn serve_loop(listener: &TcpListener, bytes: &[u8], max_requests: usize) {
     for _ in 0..max_requests {
         if let Ok(s) = listener.accept().map(|(s, _)| s) {
@@ -311,13 +336,7 @@ fn serve_loop(listener: &TcpListener, bytes: &[u8], max_requests: usize) {
     }
 }
 
-/// Spawns a background thread serving the mock response.
-///
-/// # Arguments
-///
-/// * `listener` - TCP listener to accept connections on.
-/// * `bytes` - Raw HTTP response bytes to serve.
-/// * `max_requests` - Maximum requests to serve.
+/// Spawns a background thread serving the mock response (`listener`, `bytes`).
 fn spawn_server(listener: TcpListener, bytes: Vec<u8>, max_requests: usize) {
     let handle = spawn(move || serve_loop(&listener, &bytes, max_requests));
     assert!(
@@ -326,12 +345,7 @@ fn spawn_server(listener: TcpListener, bytes: Vec<u8>, max_requests: usize) {
     );
 }
 
-/// Serves queued mock responses in order, one per connection.
-///
-/// # Arguments
-///
-/// * `listener` - TCP listener to accept connections on.
-/// * `responses` - Raw HTTP response bytes to serve in order.
+/// Serves queued mock responses in order, one per connection (`listener`, `responses`).
 fn serve_sequential(listener: &TcpListener, responses: &[Vec<u8>]) {
     for response in responses {
         if let Ok(s) = listener.accept().map(|(s, _)| s) {

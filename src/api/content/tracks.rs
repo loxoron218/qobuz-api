@@ -178,20 +178,15 @@ mod tests {
         path::PathBuf,
     };
 
-    use tokio::runtime::Runtime;
-
     use crate::{
         api::{
             content::{
                 persistence::detect_partial_file,
                 tracks::{get_track, search_tracks},
             },
-            dev_server::{MockServer, make_service},
+            dev_server::setup_mock_runtime_service,
         },
-        errors::{
-            QobuzApiError::{self, UnexpectedApiResponseError},
-            diagnostics::require,
-        },
+        errors::QobuzApiError::{self},
     };
 
     fn test_dir(name: &str) -> Result<PathBuf, QobuzApiError> {
@@ -201,118 +196,199 @@ mod tests {
         Ok(dir)
     }
 
-    #[test]
-    fn search_tracks_deserializes_results() -> Result<(), QobuzApiError> {
+    fn exercise_search_tracks_deserializes_results() -> Option<()> {
         let body = r#"{"tracks":{"items":[{"id":1,"title":"So What"}],"total":1}}"#;
-        let server = MockServer::start(200, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(search_tracks(&service, "So What", Some(5), None))?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_tracks_deserializes_results missing items".into(),
-            status: None,
-        })?;
-        require(items.len() == 1, "expected one track".into())?;
-        require(
+        let (_, service, rt) = setup_mock_runtime_service(200, body)?;
+        let res_4 = rt.block_on(search_tracks(&service, "So What", Some(5), None));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(result) = res_4 else {
+            return None;
+        };
+        assert!(
+            result.items.is_some(),
+            "search_tracks_deserializes_results missing items"
+        );
+        let items = result.items?;
+        assert!(items.len() == 1, "{}", "expected one track");
+        assert!(
             items.first().and_then(|i| i.title.as_deref()) == Some("So What"),
-            format!("unexpected track title: {items:?}"),
-        )?;
-        Ok(())
+            "{}",
+            format!("unexpected track title: {items:?}")
+        );
+        Some(())
     }
 
-    #[test]
-    fn search_tracks_empty_results() -> Result<(), QobuzApiError> {
+    fn exercise_search_tracks_empty_results() -> Option<()> {
         let body = r#"{"tracks":{"items":[],"total":0}}"#;
-        let server = MockServer::start(200, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(search_tracks(&service, "Nothing", None, None))?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_tracks_empty_results missing items".into(),
-            status: None,
-        })?;
-        require(items.is_empty(), "expected empty search results".into())?;
-        Ok(())
+        let (_, service, rt) = setup_mock_runtime_service(200, body)?;
+        let res_4 = rt.block_on(search_tracks(&service, "Nothing", None, None));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(result) = res_4 else {
+            return None;
+        };
+        assert!(
+            result.items.is_some(),
+            "search_tracks_empty_results missing items"
+        );
+        let items = result.items?;
+        assert!(items.is_empty(), "{}", "expected empty search results");
+        Some(())
     }
 
-    #[test]
-    fn get_track_by_id() -> Result<(), QobuzApiError> {
+    fn exercise_get_track_by_id() -> Option<()> {
         let body = r#"{"id":42,"title":"Blue in Green"}"#;
-        let server = MockServer::start(200, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let track = rt.block_on(get_track(&service, 42))?;
-        require(
+        let (_, service, rt) = setup_mock_runtime_service(200, body)?;
+        let res_4 = rt.block_on(get_track(&service, 42));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(track) = res_4 else {
+            return None;
+        };
+        assert!(
             track.title.as_deref() == Some("Blue in Green"),
-            format!("unexpected track title: {:?}", track.title),
-        )?;
-        Ok(())
+            "{}",
+            format!("unexpected track title: {:?}", track.title)
+        );
+        Some(())
     }
 
-    #[test]
-    fn search_tracks_error_response() -> Result<(), QobuzApiError> {
+    fn exercise_search_tracks_error_response() -> Option<()> {
         let body = r#"{"status":"error","code":500,"message":"Server error"}"#;
-        let server = MockServer::start(500, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
+        let (_, service, rt) = setup_mock_runtime_service(500, body)?;
         let result = rt.block_on(search_tracks(&service, "fail", None, None));
-        require(
+        assert!(
             result.is_err(),
-            format!("expected error response: {result:?}"),
-        )?;
-        Ok(())
+            "{}",
+            format!("expected error response: {result:?}")
+        );
+        Some(())
     }
 
-    #[test]
-    fn get_track_not_found() -> Result<(), QobuzApiError> {
+    fn exercise_get_track_not_found() -> Option<()> {
         let body = r#"{"status":"error","code":404,"message":"Track not found"}"#;
-        let server = MockServer::start(404, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
+        let (_, service, rt) = setup_mock_runtime_service(404, body)?;
         let result = rt.block_on(get_track(&service, 99999));
-        require(
+        assert!(
             result.is_err(),
-            format!("expected not-found error: {result:?}"),
-        )?;
-        Ok(())
+            "{}",
+            format!("expected not-found error: {result:?}")
+        );
+        Some(())
     }
 
-    #[test]
-    fn detect_partial_file_returns_none_for_missing() -> Result<(), QobuzApiError> {
-        let dir = test_dir("missing")?;
+    fn exercise_detect_partial_file_returns_none_for_missing() -> Option<()> {
+        let res_1 = test_dir("missing");
+        assert!(res_1.is_ok(), "test_dir must succeed: {res_1:?}");
+        let Ok(dir) = res_1 else {
+            return None;
+        };
         let path = dir.join("nonexistent.flac");
-        require(
+        assert!(
             detect_partial_file(&path).is_none(),
-            "missing file should yield None".into(),
-        )?;
+            "{}",
+            "missing file should yield None"
+        );
         drop(remove_dir_all(&dir));
-        Ok(())
+        Some(())
     }
 
-    #[test]
-    fn detect_partial_file_returns_size_for_existing() -> Result<(), QobuzApiError> {
-        let dir = test_dir("existing")?;
+    fn exercise_detect_partial_file_returns_size_for_existing() -> Option<()> {
+        let res_1 = test_dir("existing");
+        assert!(res_1.is_ok(), "test_dir must succeed: {res_1:?}");
+        let Ok(dir) = res_1 else {
+            return None;
+        };
         let path = dir.join("partial.flac");
-        write(&path, b"hello world")?;
+        let res_2 = write(&path, b"hello world");
+        assert!(res_2.is_ok(), "write must succeed: {res_2:?}");
         let size = detect_partial_file(&path);
-        require(
+        assert!(
             size == Some(11),
-            format!("partial file should report its size: {size:?}"),
-        )?;
+            "{}",
+            format!("partial file should report its size: {size:?}")
+        );
         drop(remove_dir_all(&dir));
-        Ok(())
+        Some(())
+    }
+
+    fn exercise_detect_partial_file_returns_none_for_empty() -> Option<()> {
+        let res_1 = test_dir("empty");
+        assert!(res_1.is_ok(), "test_dir must succeed: {res_1:?}");
+        let Ok(dir) = res_1 else {
+            return None;
+        };
+        let path = dir.join("empty.flac");
+        let res_2 = write(&path, b"");
+        assert!(res_2.is_ok(), "write must succeed: {res_2:?}");
+        assert!(
+            detect_partial_file(&path).is_none(),
+            "{}",
+            "empty file should yield None"
+        );
+        drop(remove_dir_all(&dir));
+        Some(())
     }
 
     #[test]
-    fn detect_partial_file_returns_none_for_empty() -> Result<(), QobuzApiError> {
-        let dir = test_dir("empty")?;
-        let path = dir.join("empty.flac");
-        write(&path, b"")?;
-        require(
-            detect_partial_file(&path).is_none(),
-            "empty file should yield None".into(),
-        )?;
-        drop(remove_dir_all(&dir));
-        Ok(())
+    fn search_tracks_deserializes_results() {
+        assert!(
+            exercise_search_tracks_deserializes_results().is_some(),
+            "search_tracks_deserializes_results must verify"
+        );
+    }
+
+    #[test]
+    fn search_tracks_empty_results() {
+        assert!(
+            exercise_search_tracks_empty_results().is_some(),
+            "search_tracks_empty_results must verify"
+        );
+    }
+
+    #[test]
+    fn get_track_by_id() {
+        assert!(
+            exercise_get_track_by_id().is_some(),
+            "get_track_by_id must verify"
+        );
+    }
+
+    #[test]
+    fn search_tracks_error_response() {
+        assert!(
+            exercise_search_tracks_error_response().is_some(),
+            "search_tracks_error_response must verify"
+        );
+    }
+
+    #[test]
+    fn get_track_not_found() {
+        assert!(
+            exercise_get_track_not_found().is_some(),
+            "get_track_not_found must verify"
+        );
+    }
+
+    #[test]
+    fn detect_partial_file_returns_none_for_missing() {
+        assert!(
+            exercise_detect_partial_file_returns_none_for_missing().is_some(),
+            "detect_partial_file_returns_none_for_missing must verify"
+        );
+    }
+
+    #[test]
+    fn detect_partial_file_returns_size_for_existing() {
+        assert!(
+            exercise_detect_partial_file_returns_size_for_existing().is_some(),
+            "detect_partial_file_returns_size_for_existing must verify"
+        );
+    }
+
+    #[test]
+    fn detect_partial_file_returns_none_for_empty() {
+        assert!(
+            exercise_detect_partial_file_returns_none_for_empty().is_some(),
+            "detect_partial_file_returns_none_for_empty must verify"
+        );
     }
 }

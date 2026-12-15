@@ -2,11 +2,18 @@
 
 use std::{
     fs::{create_dir_all, metadata},
+    future::poll_fn,
+    iter::repeat_with,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::AtomicBool},
+    pin::Pin,
+    sync::atomic::AtomicBool,
+    task::{
+        Context,
+        Poll::{self, Pending, Ready},
+    },
 };
 
-use tokio::{spawn, sync::Semaphore};
+use tokio::sync::Semaphore;
 
 use crate::{
     api::{
@@ -73,21 +80,8 @@ fn prepare_album_directory(
 
 /// Downloads all tracks in an album concurrently, returning their file paths.
 ///
-/// Spawns a tokio task per track, bounded by a semaphore for concurrency control.
-///
-/// # Arguments
-///
-/// * `service` - Authenticated API service for signing requests
-/// * `track_ids` - Slice of track IDs to download
-/// * `format_id` - Quality format ID (5=MP3, 6=FLAC 16-bit, 7=FLAC 24-bit/96kHz, 27=FLAC
-///   24-bit/192kHz)
-/// * `dir` - Output directory for downloaded files
-/// * `concurrency` - Maximum number of concurrent downloads
-/// * `cancel` - Optional cancellation flag
-///
-/// # Returns
-///
-/// A vector of paths to the downloaded track files.
+/// Runs one future per track concurrently, bounded by a semaphore (`service`, `track_ids`,
+/// `format_id`, `dir`, `concurrency`, `cancel`).
 ///
 /// # Errors
 ///
@@ -98,22 +92,15 @@ async fn download_album_tracks(
     format_id: i32,
     dir: &Path,
     concurrency: Option<usize>,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Vec<PathBuf>, QobuzApiError> {
     let max_concurrent = concurrency.unwrap_or(4);
-    let semaphore = Arc::new(Semaphore::new(max_concurrent));
-    let mut handles = Vec::new();
+    let semaphore = Semaphore::new(max_concurrent);
+    let semaphore_ref = &semaphore;
+    let mut futures = Vec::new();
 
     for &track_id in track_ids {
-        check_cancel(cancel.as_deref())?;
-
-        let permit = Arc::clone(&semaphore)
-            .acquire_owned()
-            .await
-            .map_err(|e| DownloadError {
-                message: format!("Semaphore error: {e}"),
-                stage: TaskJoin,
-            })?;
+        check_cancel(cancel)?;
 
         let dir_clone = dir.to_path_buf();
         let service_client = QobuzApiService::http_client_ref(&service.app_id)?;
@@ -121,10 +108,12 @@ async fn download_album_tracks(
         let app_secret = service.app_secret.clone();
         let token = service.require_auth_token()?.to_string();
         let base_url = service.base_url().to_string();
-        let cancel_clone = cancel.clone();
 
-        let handle = spawn(async move {
-            let permit = permit;
+        let future = async move {
+            let permit = semaphore_ref.acquire().await.map_err(|e| DownloadError {
+                message: format!("Semaphore error: {e}"),
+                stage: TaskJoin,
+            })?;
 
             let auth = RequestAuth {
                 app_id: &app_id,
@@ -149,15 +138,9 @@ async fn download_album_tracks(
             let resumed = offset.is_some() && response.status().as_u16() == 206;
             warn_if_not_resumed(offset.is_some(), resumed, track_id);
 
-            let path = save_track_to_disk(
-                response,
-                track_id,
-                &dir_clone,
-                format_id,
-                resumed,
-                cancel_clone.as_deref(),
-            )
-            .await?;
+            let path =
+                save_track_to_disk(response, track_id, &dir_clone, format_id, resumed, cancel)
+                    .await?;
 
             println!(
                 "Track downloaded: track_id={track_id} format_id={format_id} path={} \
@@ -167,31 +150,56 @@ async fn download_album_tracks(
 
             drop(permit);
             Ok::<PathBuf, QobuzApiError>(path)
-        });
+        };
 
-        handles.push(handle);
+        futures.push(Box::pin(future));
     }
 
-    let mut results = Vec::new();
-    for handle in handles {
-        check_cancel(cancel.as_deref())?;
+    check_cancel(cancel)?;
 
-        match handle.await {
-            Ok(Ok(path)) => results.push(path),
-            Ok(Err(e)) => {
-                eprintln!("ERROR: Track download failed: {e}");
-                return Err(e);
-            }
-            Err(e) => {
-                return Err(DownloadError {
-                    message: format!("Task join error: {e}"),
-                    stage: TaskJoin,
-                });
-            }
+    let mut slots: Vec<Option<Result<PathBuf, QobuzApiError>>> =
+        repeat_with(|| None).take(futures.len()).collect();
+    poll_fn(|cx| poll_track_slots(&mut slots, &mut futures, cx))
+        .await
+        .map_err(|e| {
+            eprintln!("ERROR: Track download failed: {e}");
+            e
+        })?;
+    let mut results = Vec::with_capacity(slots.len());
+    for slot in slots.into_iter().flatten() {
+        results.push(slot?);
+    }
+    Ok(results)
+}
+
+/// Polls each track future once, completing when every slot is filled or on the first error.
+///
+/// # Errors
+///
+/// Returns `Ready(Err(..))` carrying the first track download error encountered.
+fn poll_track_slots<F>(
+    slots: &mut [Option<Result<PathBuf, QobuzApiError>>],
+    futures: &mut [Pin<Box<F>>],
+    cx: &mut Context<'_>,
+) -> Poll<Result<(), QobuzApiError>>
+where
+    F: Future<Output = Result<PathBuf, QobuzApiError>>,
+{
+    for (slot, future) in slots.iter_mut().zip(futures.iter_mut()) {
+        if slot.is_some() {
+            continue;
+        }
+        match future.as_mut().poll(cx) {
+            Ready(Ok(path)) => *slot = Some(Ok(path)),
+            Ready(Err(error)) => return Ready(Err(error)),
+            Pending => {}
         }
     }
-
-    Ok(results)
+    if slots.iter().all(Option::is_some) {
+        Ready(Ok(()))
+    } else {
+        Pending
+    }
 }
 
 /// Embeds metadata into downloaded album tracks.
@@ -267,12 +275,10 @@ pub async fn download_album(
     output_dir: &Path,
     config: Option<&MetadataConfig>,
     concurrency: Option<usize>,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Vec<PathBuf>, QobuzApiError> {
-    let album = fetch_with_cancel(cancel.as_deref(), || {
-        get_album(service, album_id, Some("track_ids"))
-    })
-    .await?;
+    let album =
+        fetch_with_cancel(cancel, || get_album(service, album_id, Some("track_ids"))).await?;
 
     let (track_ids, dir) = prepare_album_directory(&album, output_dir)?;
 

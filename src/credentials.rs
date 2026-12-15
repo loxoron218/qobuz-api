@@ -4,6 +4,9 @@
 
 pub mod web;
 
+#[cfg(test)]
+mod credentials_verification;
+
 use std::{
     fs::{read_to_string, write},
     io::Error,
@@ -44,13 +47,7 @@ pub struct Credential {
 
 /// Reads `QOBUZ_APP_ID` and `QOBUZ_APP_SECRET` from a `.env` file.
 ///
-/// # Arguments
-///
-/// * `path` - Path to the `.env` file
-///
-/// # Returns
-///
-/// `Some((app_id, app_secret))` if both values are found, `None` otherwise.
+/// Returns `Some((app_id, app_secret))` if both values are found, `None` otherwise.
 ///
 /// # Errors
 ///
@@ -205,167 +202,4 @@ fn unquote(s: &str) -> &str {
 pub fn parse_env_file(path: &Path) -> Result<Vec<(String, String)>, Error> {
     let content = read_to_string(path)?;
     Ok(content.lines().filter_map(parse_env_line).collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use std::{
-        env::temp_dir,
-        fs::{create_dir_all, read_to_string, remove_dir_all, write},
-        path::{Path, PathBuf},
-        process::id,
-        sync::atomic::{AtomicU64, Ordering::Relaxed},
-    };
-
-    use crate::{
-        credentials::{load_app_credentials, save_app_credentials},
-        errors::{
-            QobuzApiError::{self, UnexpectedApiResponseError},
-            diagnostics::require,
-        },
-    };
-
-    static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-    fn unique_test_dir(name: &str) -> Result<PathBuf, QobuzApiError> {
-        let counter = TEST_DIR_COUNTER.fetch_add(1, Relaxed);
-        let dir = temp_dir().join(format!("qobuz-api-credentials-{name}-{}-{counter}", id()));
-        create_dir_all(&dir)?;
-        Ok(dir)
-    }
-
-    fn cleanup_test_dir(dir: &Path) {
-        drop(remove_dir_all(dir));
-    }
-
-    fn create_temp_env(contents: &str, name: &str) -> Result<(PathBuf, PathBuf), QobuzApiError> {
-        let dir = unique_test_dir(name)?;
-        let path = dir.join(".env");
-        write(&path, contents)?;
-        Ok((dir, path))
-    }
-
-    #[test]
-    fn load_app_credentials_reads_existing_file() -> Result<(), QobuzApiError> {
-        let (dir, path) = create_temp_env(
-            "QOBUZ_APP_ID=12345\nQOBUZ_APP_SECRET=secret123\n",
-            "load-existing",
-        )?;
-        let Some((id, secret)) = load_app_credentials(&path)? else {
-            return Err(UnexpectedApiResponseError {
-                message: "expected Some credentials".into(),
-                status: None,
-            });
-        };
-        require(
-            id == "12345",
-            format!("id mismatch: {id:?} != {:?}", "12345"),
-        )?;
-        require(
-            secret == "secret123",
-            format!("secret mismatch: {secret:?} != {:?}", "secret123"),
-        )?;
-        cleanup_test_dir(&dir);
-        Ok(())
-    }
-
-    #[test]
-    fn load_app_credentials_returns_none_for_missing_fields() -> Result<(), QobuzApiError> {
-        let (dir, path) = create_temp_env("QOBUZ_APP_ID=12345\n", "load-missing")?;
-        let result = load_app_credentials(&path)?;
-        require(
-            result.is_none(),
-            format!("expected None when fields missing: {result:?}"),
-        )?;
-        cleanup_test_dir(&dir);
-        Ok(())
-    }
-
-    #[test]
-    fn load_app_credentials_returns_none_for_nonexistent_file() -> Result<(), QobuzApiError> {
-        let result = load_app_credentials(Path::new("/nonexistent/.env"))?;
-        require(
-            result.is_none(),
-            format!("expected None for nonexistent file: {result:?}"),
-        )?;
-        Ok(())
-    }
-
-    #[test]
-    fn save_app_credentials_creates_new_file() -> Result<(), QobuzApiError> {
-        let dir = unique_test_dir("save-new")?;
-        let path = dir.join(".env");
-
-        save_app_credentials(&path, "app123", "secret456")?;
-
-        let content = read_to_string(&path)?;
-        require(
-            content.contains("QOBUZ_APP_ID=app123"),
-            "missing app_id".into(),
-        )?;
-        require(
-            content.contains("QOBUZ_APP_SECRET=secret456"),
-            "missing app_secret".into(),
-        )?;
-        cleanup_test_dir(&dir);
-        Ok(())
-    }
-
-    #[test]
-    fn save_app_credentials_updates_existing_values() -> Result<(), QobuzApiError> {
-        let (dir, path) = create_temp_env(
-            "QOBUZ_APP_ID=old\nQOBUZ_APP_SECRET=oldsecret\n",
-            "save-update",
-        )?;
-        save_app_credentials(&path, "new", "newsecret")?;
-
-        let content = read_to_string(&path)?;
-        require(
-            content.contains("QOBUZ_APP_ID=new"),
-            "should contain new id".into(),
-        )?;
-        require(
-            content.contains("QOBUZ_APP_SECRET=newsecret"),
-            "should contain new secret".into(),
-        )?;
-        require(
-            !content.contains("old"),
-            "should not contain old values".into(),
-        )?;
-        cleanup_test_dir(&dir);
-        Ok(())
-    }
-
-    #[test]
-    fn save_app_credentials_replaces_commented_placeholders() -> Result<(), QobuzApiError> {
-        let (dir, path) = create_temp_env(
-            "# QOBUZ_APP_ID=\n# QOBUZ_APP_SECRET=\nQOBUZ_USER_ID=123\n",
-            "save-placeholders",
-        )?;
-        save_app_credentials(&path, "app_id_val", "secret_val")?;
-
-        let content = read_to_string(&path)?;
-        require(
-            content.contains("QOBUZ_APP_ID=app_id_val"),
-            "should contain app_id".into(),
-        )?;
-        require(
-            content.contains("QOBUZ_APP_SECRET=secret_val"),
-            "should contain app_secret".into(),
-        )?;
-        require(
-            !content.contains("# QOBUZ_APP_ID="),
-            "should not contain commented placeholder".into(),
-        )?;
-        require(
-            !content.contains("# QOBUZ_APP_SECRET="),
-            "should not contain commented placeholder".into(),
-        )?;
-        require(
-            content.contains("QOBUZ_USER_ID=123"),
-            "should preserve other lines".into(),
-        )?;
-        cleanup_test_dir(&dir);
-        Ok(())
-    }
 }

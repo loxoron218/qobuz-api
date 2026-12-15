@@ -20,7 +20,7 @@ mod tests {
     };
 
     use crate::{
-        create_authenticated_service, init_logging, require,
+        create_authenticated_service, init_logging,
         verification::{
             FieldDifference::{self, Differs, OnlyInCSharp, OnlyInRust},
             ReportSummary, TestTrack, build_file_header,
@@ -51,6 +51,8 @@ mod tests {
         label: &'static str,
         dir_name: &'static str,
     }
+
+    type TrackSummaries = Vec<(&'static TestTrack, ReportSummary)>;
 
     fn diff_field(diff: &FieldDifference) -> String {
         match diff {
@@ -156,48 +158,94 @@ mod tests {
         Ok(())
     }
 
+    fn process_all_tracks(
+        service: &mut QobuzApiService,
+    ) -> Result<(TrackSummaries, TrackSummaries), QobuzApiError> {
+        let mut flac_summaries: TrackSummaries = Vec::new();
+        let mut mp3_summaries: TrackSummaries = Vec::new();
+        for track in test_tracks() {
+            process_track_pair(service, track, &mut flac_summaries, &mut mp3_summaries)?;
+        }
+        Ok((flac_summaries, mp3_summaries))
+    }
+
+    fn exercise_live_download_all_tracks_and_compare() -> Option<()> {
+        let res_1 = ensure_directories();
+        assert!(res_1.is_ok(), "ensure_directories must succeed: {res_1:?}");
+        let res_2 = create_authenticated_service();
+        assert!(
+            res_2.is_ok(),
+            "create_authenticated_service must succeed: {res_2:?}"
+        );
+        let Ok(mut service) = res_2 else {
+            return None;
+        };
+        let res_3 = process_all_tracks(&mut service);
+        assert!(res_3.is_ok(), "process_all_tracks must succeed: {res_3:?}");
+        let Ok((flac_summaries, mp3_summaries)) = res_3 else {
+            return None;
+        };
+        let res_4 = generate_format_report("flac", &flac_summaries);
+        assert!(
+            res_4.is_ok(),
+            "generate_format_report must succeed: {res_4:?}"
+        );
+        let res_5 = generate_format_report("mp3", &mp3_summaries);
+        assert!(
+            res_5.is_ok(),
+            "generate_format_report must succeed: {res_5:?}"
+        );
+        Some(())
+    }
+
+    fn exercise_live_verify_reports_exist() -> Option<()> {
+        let flac_report = Path::new("metadata_tests/flac_report.md");
+        let mp3_report = Path::new("metadata_tests/mp3_report.md");
+
+        if !flac_report.exists() || !mp3_report.exists() {
+            return Some(());
+        }
+
+        let res_1 = read_to_string(flac_report);
+        assert!(res_1.is_ok(), "read_to_string must succeed: {res_1:?}");
+        let Ok(flac_content) = res_1 else {
+            return None;
+        };
+        assert!(
+            flac_content.starts_with("# Metadata Comparison Report"),
+            "FLAC report should have correct header"
+        );
+
+        let res_2 = read_to_string(mp3_report);
+        assert!(res_2.is_ok(), "read_to_string must succeed: {res_2:?}");
+        let Ok(mp3_content) = res_2 else {
+            return None;
+        };
+        assert!(
+            mp3_content.starts_with("# Metadata Comparison Report"),
+            "MP3 report should have correct header"
+        );
+        Some(())
+    }
+
     #[test]
     fn init() {
         init_logging();
     }
 
     #[test]
-    fn live_download_all_tracks_and_compare() -> Result<(), QobuzApiError> {
-        ensure_directories()?;
-        let mut service = create_authenticated_service()?;
-
-        let mut flac_summaries: Vec<(&TestTrack, ReportSummary)> = Vec::new();
-        let mut mp3_summaries: Vec<(&TestTrack, ReportSummary)> = Vec::new();
-
-        for track in test_tracks() {
-            process_track_pair(&mut service, track, &mut flac_summaries, &mut mp3_summaries)?;
-        }
-
-        generate_format_report("flac", &flac_summaries)?;
-        generate_format_report("mp3", &mp3_summaries)?;
-        Ok(())
+    fn live_download_all_tracks_and_compare() {
+        assert!(
+            exercise_live_download_all_tracks_and_compare().is_some(),
+            "live_download_all_tracks_and_compare must verify"
+        );
     }
 
     #[test]
-    fn live_verify_reports_exist() -> Result<(), QobuzApiError> {
-        let flac_report = Path::new("metadata_tests/flac_report.md");
-        let mp3_report = Path::new("metadata_tests/mp3_report.md");
-
-        if !flac_report.exists() || !mp3_report.exists() {
-            return Ok(());
-        }
-
-        let flac_content = read_to_string(flac_report)?;
-        require(
-            flac_content.starts_with("# Metadata Comparison Report"),
-            "FLAC report should have correct header".into(),
-        )?;
-
-        let mp3_content = read_to_string(mp3_report)?;
-        require(
-            mp3_content.starts_with("# Metadata Comparison Report"),
-            "MP3 report should have correct header".into(),
-        )?;
-        Ok(())
+    fn live_verify_reports_exist() {
+        assert!(
+            exercise_live_verify_reports_exist().is_some(),
+            "live_verify_reports_exist must verify"
+        );
     }
 }

@@ -64,24 +64,131 @@ pub async fn get_playlist(
 
 #[cfg(test)]
 mod tests {
-    use tokio::runtime::Runtime;
 
-    use crate::{
-        api::{
-            content::{
-                playlists::{get_playlist, search_playlists},
-                records::{Playlist, PlaylistOwner, User},
-            },
-            dev_server::{MockServer, make_service},
+    use crate::api::{
+        content::{
+            playlists::{get_playlist, search_playlists},
+            records::{Playlist, PlaylistOwner, User},
         },
-        errors::{
-            QobuzApiError::{self, UnexpectedApiResponseError},
-            diagnostics::require,
-        },
+        dev_server::setup_mock_runtime_service,
     };
 
+    fn exercise_search_playlists_deserializes_results() -> Option<()> {
+        let body = r#"{"playlists":{"items":[{"id":"pl1","name":"Jazz Mix"}],"total":1}}"#;
+        let (_, service, rt) = setup_mock_runtime_service(200, body)?;
+        let res_4 = rt.block_on(search_playlists(&service, "Jazz", Some(5), None));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(result) = res_4 else {
+            return None;
+        };
+        assert!(
+            result.items.is_some(),
+            "search_playlists_deserializes_results missing items"
+        );
+        let items = result.items?;
+        assert!(
+            items.len() == 1,
+            "{}",
+            format!("expected one playlist: {:?} != {:?}", items.len(), 1)
+        );
+        assert!(
+            items.first().and_then(|i| i.name.as_deref()) == Some("Jazz Mix"),
+            "{}",
+            format!(
+                "unexpected playlist name: {:?} != {:?}",
+                items.first().and_then(|i| i.name.as_deref()),
+                Some("Jazz Mix")
+            )
+        );
+        Some(())
+    }
+
+    fn exercise_search_playlists_empty_results() -> Option<()> {
+        let body = r#"{"playlists":{"items":[],"total":0}}"#;
+        let (_, service, rt) = setup_mock_runtime_service(200, body)?;
+        let res_4 = rt.block_on(search_playlists(&service, "Nothing", None, None));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(result) = res_4 else {
+            return None;
+        };
+        assert!(
+            result.items.is_some(),
+            "search_playlists_empty_results missing items"
+        );
+        let items = result.items?;
+        assert!(items.is_empty(), "{}", "expected empty search results");
+        Some(())
+    }
+
+    fn exercise_get_playlist_by_id() -> Option<()> {
+        let body = r#"{"id":"pl42","name":"My Playlist","tracks_count":10}"#;
+        let (_, service, rt) = setup_mock_runtime_service(200, body)?;
+        let res_4 = rt.block_on(get_playlist(&service, "pl42", None));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(playlist) = res_4 else {
+            return None;
+        };
+        assert!(
+            playlist.name.as_deref() == Some("My Playlist"),
+            "{}",
+            format!(
+                "unexpected playlist name: {:?} != {:?}",
+                playlist.name.as_deref(),
+                Some("My Playlist")
+            )
+        );
+        let res_5 = rt.block_on(get_playlist(&service, "pl42", Some("tracks")));
+        assert!(res_5.is_ok(), "block_on must succeed: {res_5:?}");
+        let Ok(playlist) = res_5 else {
+            return None;
+        };
+        assert!(
+            playlist.name.as_deref() == Some("My Playlist"),
+            "{}",
+            format!(
+                "unexpected playlist name: {:?} != {:?}",
+                playlist.name.as_deref(),
+                Some("My Playlist")
+            )
+        );
+        assert!(
+            playlist.tracks_count == Some(10),
+            "{}",
+            format!(
+                "unexpected tracks count: {:?} != {:?}",
+                playlist.tracks_count,
+                Some(10)
+            )
+        );
+        Some(())
+    }
+
+    fn exercise_search_playlists_error_response() -> Option<()> {
+        let body = r#"{"status":"error","code":401,"message":"Unauthorized"}"#;
+        let (_, service, rt) = setup_mock_runtime_service(401, body)?;
+        let result = rt.block_on(search_playlists(&service, "fail", None, None));
+        assert!(
+            result.is_err(),
+            "{}",
+            format!("expected error response: {result:?}")
+        );
+        Some(())
+    }
+
+    fn exercise_get_playlist_not_found() -> Option<()> {
+        let body = r#"{"status":"error","code":404,"message":"Playlist not found"}"#;
+        let (_, service, rt) = setup_mock_runtime_service(404, body)?;
+        let result = rt.block_on(get_playlist(&service, "nonexistent", None));
+        assert!(
+            result.is_err(),
+            "{}",
+            format!("expected not-found error: {result:?}")
+        );
+        Some(())
+    }
+
     #[test]
-    fn creator_name_prefers_display() -> Result<(), QobuzApiError> {
+    fn creator_name_prefers_display() {
         let playlist = Playlist {
             id: None,
             name: None,
@@ -109,19 +216,19 @@ mod tests {
             created_at: None,
             updated_at: None,
         };
-        require(
+        assert!(
             playlist.creator_name() == Some("Creator"),
+            "{}",
             format!(
                 "should prefer creator: {:?} != {:?}",
                 playlist.creator_name(),
                 Some("Creator")
-            ),
-        )?;
-        Ok(())
+            )
+        );
     }
 
     #[test]
-    fn best_image_url_prefers_banner() -> Result<(), QobuzApiError> {
+    fn best_image_url_prefers_banner() {
         let playlist = Playlist {
             id: None,
             name: None,
@@ -141,126 +248,63 @@ mod tests {
             created_at: None,
             updated_at: None,
         };
-        require(
+        assert!(
             playlist.best_image_url(true).as_deref() == Some("large.jpg"),
+            "{}",
             format!(
                 "large should prefer banner: {:?} != {:?}",
                 playlist.best_image_url(true).as_deref(),
                 Some("large.jpg")
-            ),
-        )?;
-        require(
+            )
+        );
+        assert!(
             playlist.best_image_url(false).as_deref() == Some("mini.jpg"),
+            "{}",
             format!(
                 "thumbnail should prefer mini: {:?} != {:?}",
                 playlist.best_image_url(false).as_deref(),
                 Some("mini.jpg")
-            ),
-        )?;
-        Ok(())
+            )
+        );
     }
 
     #[test]
-    fn search_playlists_deserializes_results() -> Result<(), QobuzApiError> {
-        let body = r#"{"playlists":{"items":[{"id":"pl1","name":"Jazz Mix"}],"total":1}}"#;
-        let server = MockServer::start(200, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(search_playlists(&service, "Jazz", Some(5), None))?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_playlists_deserializes_results missing items".into(),
-            status: None,
-        })?;
-        require(
-            items.len() == 1,
-            format!("expected one playlist: {:?} != {:?}", items.len(), 1),
-        )?;
-        require(
-            items.first().and_then(|i| i.name.as_deref()) == Some("Jazz Mix"),
-            format!(
-                "unexpected playlist name: {:?} != {:?}",
-                items.first().and_then(|i| i.name.as_deref()),
-                Some("Jazz Mix")
-            ),
-        )?;
-        Ok(())
+    fn search_playlists_deserializes_results() {
+        assert!(
+            exercise_search_playlists_deserializes_results().is_some(),
+            "search_playlists_deserializes_results must verify"
+        );
     }
 
     #[test]
-    fn search_playlists_empty_results() -> Result<(), QobuzApiError> {
-        let body = r#"{"playlists":{"items":[],"total":0}}"#;
-        let server = MockServer::start(200, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(search_playlists(&service, "Nothing", None, None))?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_playlists_empty_results missing items".into(),
-            status: None,
-        })?;
-        require(items.is_empty(), "expected empty search results".into())?;
-        Ok(())
+    fn search_playlists_empty_results() {
+        assert!(
+            exercise_search_playlists_empty_results().is_some(),
+            "search_playlists_empty_results must verify"
+        );
     }
 
     #[test]
-    fn get_playlist_by_id() -> Result<(), QobuzApiError> {
-        let body = r#"{"id":"pl42","name":"My Playlist","tracks_count":10}"#;
-        let server = MockServer::start(200, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let playlist = rt.block_on(get_playlist(&service, "pl42", None))?;
-        require(
-            playlist.name.as_deref() == Some("My Playlist"),
-            format!(
-                "unexpected playlist name: {:?} != {:?}",
-                playlist.name.as_deref(),
-                Some("My Playlist")
-            ),
-        )?;
-        let playlist = rt.block_on(get_playlist(&service, "pl42", Some("tracks")))?;
-        require(
-            playlist.name.as_deref() == Some("My Playlist"),
-            format!(
-                "unexpected playlist name: {:?} != {:?}",
-                playlist.name.as_deref(),
-                Some("My Playlist")
-            ),
-        )?;
-        require(
-            playlist.tracks_count == Some(10),
-            format!(
-                "unexpected tracks count: {:?} != {:?}",
-                playlist.tracks_count,
-                Some(10)
-            ),
-        )?;
-        Ok(())
+    fn get_playlist_by_id() {
+        assert!(
+            exercise_get_playlist_by_id().is_some(),
+            "get_playlist_by_id must verify"
+        );
     }
 
     #[test]
-    fn search_playlists_error_response() -> Result<(), QobuzApiError> {
-        let body = r#"{"status":"error","code":401,"message":"Unauthorized"}"#;
-        let server = MockServer::start(401, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(search_playlists(&service, "fail", None, None));
-        require(
-            result.is_err(),
-            format!("expected error response: {result:?}"),
-        )?;
-        Ok(())
+    fn search_playlists_error_response() {
+        assert!(
+            exercise_search_playlists_error_response().is_some(),
+            "search_playlists_error_response must verify"
+        );
     }
 
     #[test]
-    fn get_playlist_not_found() -> Result<(), QobuzApiError> {
-        let body = r#"{"status":"error","code":404,"message":"Playlist not found"}"#;
-        let server = MockServer::start(404, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(get_playlist(&service, "nonexistent", None));
-        require(
-            result.is_err(),
-            format!("expected not-found error: {result:?}"),
-        )?;
-        Ok(())
+    fn get_playlist_not_found() {
+        assert!(
+            exercise_get_playlist_not_found().is_some(),
+            "get_playlist_not_found must verify"
+        );
     }
 }

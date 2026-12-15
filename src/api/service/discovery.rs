@@ -96,148 +96,219 @@ impl QobuzApiService {
 #[cfg(test)]
 mod tests {
     use crate::{
-        api::dev_server::{MockServer, make_service},
-        errors::{
-            QobuzApiError::{self, UnexpectedApiResponseError},
-            diagnostics::require,
-        },
+        api::dev_server::{setup_mock_service, setup_mock_service_with_requests},
+        errors::QobuzApiError::UnexpectedApiResponseError,
     };
 
-    #[test]
-    fn search_catalog_delegate_returns_all_groups() -> Result<(), QobuzApiError> {
+    fn exercise_search_catalog_delegate_returns_all_groups() -> Option<()> {
         let body = r#"{"albums":{"items":[{"id":"s1","title":"Blue"}],"total":1},"artists":{"items":[],"total":0},"tracks":{"items":[],"total":0},"playlists":{"items":[],"total":0}}"#;
-        let server = MockServer::start_with_max_requests(200, body, 16)?;
-        let service = make_service(&server.base_url())?;
-        let result = service.search_catalog("blue", Some(3), None)?;
-        let albums = result.albums.ok_or_else(|| UnexpectedApiResponseError {
+        let (_, service) = setup_mock_service_with_requests(200, body, true, 16)?;
+        let res_3 = service.search_catalog("blue", Some(3), None);
+        assert!(res_3.is_ok(), "search_catalog must succeed: {res_3:?}");
+        let Ok(result) = res_3 else {
+            return None;
+        };
+        let res_4 = result.albums.ok_or_else(|| UnexpectedApiResponseError {
             message: "search_catalog_delegate_returns_all_groups missing albums".into(),
             status: None,
-        })?;
-        require(
+        });
+        assert!(res_4.is_ok(), "ok_or_else must succeed: {res_4:?}");
+        let Ok(albums) = res_4 else {
+            return None;
+        };
+        assert!(
             albums.total == Some(1),
-            format!("expected total 1: {:?} != {:?}", albums.total, Some(1)),
-        )?;
-        let items = albums.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_catalog_delegate_returns_all_groups missing items".into(),
-            status: None,
-        })?;
-        require(
+            "{}",
+            format!("expected total 1: {:?} != {:?}", albums.total, Some(1))
+        );
+        assert!(
+            albums.items.is_some(),
+            "search_catalog_delegate_returns_all_groups missing items"
+        );
+        let items = albums.items?;
+        assert!(
             items.first().and_then(|a| a.title.as_deref()) == Some("Blue"),
-            format!("search_catalog_delegate unexpected album title: {items:?}"),
-        )?;
-        require(
+            "{}",
+            format!("search_catalog_delegate unexpected album title: {items:?}")
+        );
+        assert!(
             result.artists.is_some() && result.tracks.is_some() && result.playlists.is_some(),
-            "expected all result groups".into(),
-        )?;
-        Ok(())
+            "{}",
+            "expected all result groups"
+        );
+        Some(())
     }
 
-    #[test]
-    fn search_albums_delegate_finds_matches() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(
+    fn exercise_search_albums_delegate_finds_matches() -> Option<()> {
+        let (_, service) = setup_mock_service(
             200,
             r#"{"albums":{"items":[{"id":"x1","title":"Blue Train"}],"total":1}}"#,
+            true,
         )?;
-        let service = make_service(&server.base_url())?;
-        let result = service.search_albums("blue train", Some(5), None)?;
-        require(
+        let res_3 = service.search_albums("blue train", Some(5), None);
+        assert!(res_3.is_ok(), "search_albums must succeed: {res_3:?}");
+        let Ok(result) = res_3 else {
+            return None;
+        };
+        assert!(
             result.total == Some(1),
+            "{}",
             format!(
                 "search_albums_delegate expected total 1: {:?} != {:?}",
                 result.total,
                 Some(1)
-            ),
-        )?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_albums_delegate_finds_matches missing items".into(),
-            status: None,
-        })?;
-        require(
+            )
+        );
+        assert!(
+            result.items.is_some(),
+            "search_albums_delegate_finds_matches missing items"
+        );
+        let items = result.items?;
+        assert!(
             items.len() == 1,
+            "{}",
             format!(
                 "search_albums_delegate expected one match: {:?} != {:?}",
                 items.len(),
                 1
-            ),
-        )?;
-        require(
+            )
+        );
+        assert!(
             items.first().and_then(|a| a.title.as_deref()) == Some("Blue Train"),
-            format!("search_albums_delegate unexpected album title: {items:?}"),
-        )?;
-        Ok(())
+            "{}",
+            format!("search_albums_delegate unexpected album title: {items:?}")
+        );
+        Some(())
     }
 
-    #[test]
-    fn search_artists_delegate_finds_matches() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(
+    fn exercise_search_artists_delegate_finds_matches() -> Option<()> {
+        let (_, service) = setup_mock_service(
             200,
             r#"{"artists":{"items":[{"id":7,"name":"Miles Davis"}],"total":1}}"#,
+            true,
         )?;
-        let service = make_service(&server.base_url())?;
-        let result = service.search_artists("miles", Some(10), None)?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_artists_delegate_finds_matches missing items".into(),
-            status: None,
-        })?;
-        require(
+        let res_3 = service.search_artists("miles", Some(10), None);
+        assert!(res_3.is_ok(), "search_artists must succeed: {res_3:?}");
+        let Ok(result) = res_3 else {
+            return None;
+        };
+        assert!(
+            result.items.is_some(),
+            "search_artists_delegate_finds_matches missing items"
+        );
+        let items = result.items?;
+        assert!(
             items.len() == 1,
+            "{}",
             format!(
                 "search_artists_delegate expected one match: {:?} != {:?}",
                 items.len(),
                 1
-            ),
-        )?;
-        require(
+            )
+        );
+        assert!(
             items.first().and_then(|a| a.name.as_deref()) == Some("Miles Davis"),
-            format!("unexpected artist name: {items:?}"),
-        )?;
-        Ok(())
+            "{}",
+            format!("unexpected artist name: {items:?}")
+        );
+        Some(())
     }
 
-    #[test]
-    fn search_tracks_delegate_finds_matches() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(
+    fn exercise_search_tracks_delegate_finds_matches() -> Option<()> {
+        let (_, service) = setup_mock_service(
             200,
             r#"{"tracks":{"items":[{"id":9,"title":"So What"}],"total":1}}"#,
+            true,
         )?;
-        let service = make_service(&server.base_url())?;
-        let result = service.search_tracks("so what", None, None)?;
-        require(
+        let res_3 = service.search_tracks("so what", None, None);
+        assert!(res_3.is_ok(), "search_tracks must succeed: {res_3:?}");
+        let Ok(result) = res_3 else {
+            return None;
+        };
+        assert!(
             result.total == Some(1),
+            "{}",
             format!(
                 "search_tracks_delegate expected total 1: {:?} != {:?}",
                 result.total,
                 Some(1)
-            ),
-        )?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_tracks_delegate_finds_matches missing items".into(),
-            status: None,
-        })?;
-        require(
+            )
+        );
+        assert!(
+            result.items.is_some(),
+            "search_tracks_delegate_finds_matches missing items"
+        );
+        let items = result.items?;
+        assert!(
             items.first().and_then(|t| t.title.as_deref()) == Some("So What"),
-            format!("unexpected track title: {items:?}"),
+            "{}",
+            format!("unexpected track title: {items:?}")
+        );
+        Some(())
+    }
+
+    fn exercise_search_playlists_delegate_finds_matches() -> Option<()> {
+        let (_, service) = setup_mock_service(
+            200,
+            r#"{"playlists":{"items":[{"id":"p9","name":"Late Night"}],"total":1}}"#,
+            true,
         )?;
-        Ok(())
+        let res_3 = service.search_playlists("late night", Some(5), Some(0));
+        assert!(res_3.is_ok(), "search_playlists must succeed: {res_3:?}");
+        let Ok(result) = res_3 else {
+            return None;
+        };
+        assert!(
+            result.items.is_some(),
+            "search_playlists_delegate_finds_matches missing items"
+        );
+        let items = result.items?;
+        assert!(!items.is_empty(), "{}", "expected matches");
+        assert!(
+            items.first().and_then(|p| p.name.as_deref()) == Some("Late Night"),
+            "{}",
+            format!("unexpected playlist name: {items:?}")
+        );
+        Some(())
     }
 
     #[test]
-    fn search_playlists_delegate_finds_matches() -> Result<(), QobuzApiError> {
-        let server = MockServer::start(
-            200,
-            r#"{"playlists":{"items":[{"id":"p9","name":"Late Night"}],"total":1}}"#,
-        )?;
-        let service = make_service(&server.base_url())?;
-        let result = service.search_playlists("late night", Some(5), Some(0))?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_playlists_delegate_finds_matches missing items".into(),
-            status: None,
-        })?;
-        require(!items.is_empty(), "expected matches".into())?;
-        require(
-            items.first().and_then(|p| p.name.as_deref()) == Some("Late Night"),
-            format!("unexpected playlist name: {items:?}"),
-        )?;
-        Ok(())
+    fn search_catalog_delegate_returns_all_groups() {
+        assert!(
+            exercise_search_catalog_delegate_returns_all_groups().is_some(),
+            "search_catalog_delegate_returns_all_groups must verify"
+        );
+    }
+
+    #[test]
+    fn search_albums_delegate_finds_matches() {
+        assert!(
+            exercise_search_albums_delegate_finds_matches().is_some(),
+            "search_albums_delegate_finds_matches must verify"
+        );
+    }
+
+    #[test]
+    fn search_artists_delegate_finds_matches() {
+        assert!(
+            exercise_search_artists_delegate_finds_matches().is_some(),
+            "search_artists_delegate_finds_matches must verify"
+        );
+    }
+
+    #[test]
+    fn search_tracks_delegate_finds_matches() {
+        assert!(
+            exercise_search_tracks_delegate_finds_matches().is_some(),
+            "search_tracks_delegate_finds_matches must verify"
+        );
+    }
+
+    #[test]
+    fn search_playlists_delegate_finds_matches() {
+        assert!(
+            exercise_search_playlists_delegate_finds_matches().is_some(),
+            "search_playlists_delegate_finds_matches must verify"
+        );
     }
 }

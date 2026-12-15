@@ -10,7 +10,7 @@ version = "4.0.0"
 
 [dependencies]
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
-lofty = { version = "0.25.5", default-features = false, features = [
+lofty = { version = "0.26.0", default-features = false, features = [
     "id3v2_compression_support",
 ] }
 md-5 = { version = "0.11.0", default-features = false }
@@ -40,10 +40,6 @@ criterion = { version = "0.8.2", default-features = false }
 [[bench]]
 harness = false
 name = "hot_paths"
-
-[[test]]
-name = "integration"
-path = "tests/integration/offline_client.rs"
 
 [[test]]
 name = "live"

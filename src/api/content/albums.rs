@@ -63,7 +63,6 @@ pub async fn get_album(
 
 #[cfg(test)]
 mod tests {
-    use tokio::runtime::Runtime;
 
     use crate::{
         api::{
@@ -71,153 +70,211 @@ mod tests {
                 albums::{get_album, search_albums},
                 records::Album,
             },
-            dev_server::{MockServer, make_service},
+            dev_server::setup_mock_runtime_service,
         },
-        errors::{
-            QobuzApiError::{self, UnexpectedApiResponseError},
-            diagnostics::require,
-        },
+        errors::QobuzApiError::UnexpectedApiResponseError,
     };
 
-    #[test]
-    fn extension_for_format_maps_types() -> Result<(), QobuzApiError> {
-        require(
-            Album::extension_for_format(5) == "mp3",
-            format!(
-                "MP3 should map to mp3: {:?} != {:?}",
-                Album::extension_for_format(5),
-                "mp3"
-            ),
-        )?;
-        require(
-            Album::extension_for_format(6) == "flac",
-            format!(
-                "FLAC should map to flac: {:?} != {:?}",
-                Album::extension_for_format(6),
-                "flac"
-            ),
-        )?;
-        require(
-            Album::extension_for_format(27) == "flac",
-            format!(
-                "hi-res should map to flac: {:?} != {:?}",
-                Album::extension_for_format(27),
-                "flac"
-            ),
-        )?;
-        Ok(())
-    }
-
-    #[test]
-    fn search_albums_deserializes_results() -> Result<(), QobuzApiError> {
+    fn exercise_search_albums_deserializes_results() -> Option<()> {
         let body = r#"{"albums":{"items":[{"id":"123","title":"Test Album"}],"total":1}}"#;
-        let server = MockServer::start(200, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(search_albums(&service, "Test", Some(5), None))?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_albums_deserializes_results missing items".into(),
-            status: None,
-        })?;
-        require(
+        let (_, service, rt) = setup_mock_runtime_service(200, body)?;
+        let res_4 = rt.block_on(search_albums(&service, "Test", Some(5), None));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(result) = res_4 else {
+            return None;
+        };
+        assert!(
+            result.items.is_some(),
+            "search_albums_deserializes_results missing items"
+        );
+        let items = result.items?;
+        assert!(
             items.len() == 1,
-            format!("expected one album: {:?} != {:?}", items.len(), 1),
-        )?;
-        require(
+            "{}",
+            format!("expected one album: {:?} != {:?}", items.len(), 1)
+        );
+        assert!(
             items.first().and_then(|i| i.title.as_deref()) == Some("Test Album"),
+            "{}",
             format!(
                 "unexpected album title: {:?} != {:?}",
                 items.first().and_then(|i| i.title.as_deref()),
                 Some("Test Album")
-            ),
-        )?;
-        Ok(())
+            )
+        );
+        Some(())
     }
 
-    #[test]
-    fn search_albums_empty_results() -> Result<(), QobuzApiError> {
+    fn exercise_search_albums_empty_results() -> Option<()> {
         let body = r#"{"albums":{"items":[],"total":0}}"#;
-        let server = MockServer::start(200, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(search_albums(&service, "Nonexistent", None, None))?;
-        let items = result.items.ok_or_else(|| UnexpectedApiResponseError {
-            message: "search_albums_empty_results missing items".into(),
-            status: None,
-        })?;
-        require(items.is_empty(), "expected empty search results".into())?;
-        Ok(())
+        let (_, service, rt) = setup_mock_runtime_service(200, body)?;
+        let res_4 = rt.block_on(search_albums(&service, "Nonexistent", None, None));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(result) = res_4 else {
+            return None;
+        };
+        assert!(
+            result.items.is_some(),
+            "search_albums_empty_results missing items"
+        );
+        let items = result.items?;
+        assert!(items.is_empty(), "{}", "expected empty search results");
+        Some(())
     }
 
-    #[test]
-    fn search_albums_error_response() -> Result<(), QobuzApiError> {
+    fn exercise_search_albums_error_response() -> Option<()> {
         let body = r#"{"status":"error","code":400,"message":"Bad request"}"#;
-        let server = MockServer::start(400, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
+        let (_, service, rt) = setup_mock_runtime_service(400, body)?;
         let result = rt.block_on(search_albums(&service, "Test", None, None));
-        require(
+        assert!(
             result.is_err(),
-            format!("expected error response: {result:?}"),
-        )?;
-        Ok(())
+            "{}",
+            format!("expected error response: {result:?}")
+        );
+        Some(())
     }
 
-    #[test]
-    fn get_album_by_id() -> Result<(), QobuzApiError> {
+    fn exercise_get_album_by_id() -> Option<()> {
         let body = r#"{"id":"sr6843","title":"Kind of Blue","tracks_count":5}"#;
-        let server = MockServer::start(200, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let album = rt.block_on(get_album(&service, "sr6843", None))?;
-        require(
+        let (_, service, rt) = setup_mock_runtime_service(200, body)?;
+        let res_4 = rt.block_on(get_album(&service, "sr6843", None));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(album) = res_4 else {
+            return None;
+        };
+        assert!(
             album.title.as_deref() == Some("Kind of Blue"),
+            "{}",
             format!(
                 "unexpected album title: {:?} != {:?}",
                 album.title.as_deref(),
                 Some("Kind of Blue")
-            ),
-        )?;
-        require(
+            )
+        );
+        assert!(
             album.tracks_count == Some(5),
+            "{}",
             format!(
                 "unexpected tracks count: {:?} != {:?}",
                 album.tracks_count,
                 Some(5)
-            ),
-        )?;
-        Ok(())
+            )
+        );
+        Some(())
     }
 
-    #[test]
-    fn get_album_with_extra_param() -> Result<(), QobuzApiError> {
+    fn exercise_get_album_with_extra_param() -> Option<()> {
         let body = r#"{"id":"sr6843","title":"Kind of Blue","track_ids":[1,2,3]}"#;
-        let server = MockServer::start(200, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let album = rt.block_on(get_album(&service, "sr6843", Some("track_ids")))?;
-        let ids = album.track_ids.ok_or_else(|| UnexpectedApiResponseError {
+        let (_, service, rt) = setup_mock_runtime_service(200, body)?;
+        let res_4 = rt.block_on(get_album(&service, "sr6843", Some("track_ids")));
+        assert!(res_4.is_ok(), "block_on must succeed: {res_4:?}");
+        let Ok(album) = res_4 else {
+            return None;
+        };
+        let res_5 = album.track_ids.ok_or_else(|| UnexpectedApiResponseError {
             message: "get_album_with_extra_param missing ids".into(),
             status: None,
-        })?;
-        require(
+        });
+        assert!(res_5.is_ok(), "ok_or_else must succeed: {res_5:?}");
+        let Ok(ids) = res_5 else {
+            return None;
+        };
+        assert!(
             ids == vec![1, 2, 3],
-            format!("unexpected track ids: {ids:?} != {:?}", vec![1, 2, 3]),
-        )?;
-        Ok(())
+            "{}",
+            format!("unexpected track ids: {ids:?} != {:?}", vec![1, 2, 3])
+        );
+        Some(())
+    }
+
+    fn exercise_get_album_not_found() -> Option<()> {
+        let body = r#"{"status":"error","code":404,"message":"Album not found"}"#;
+        let (_, service, rt) = setup_mock_runtime_service(404, body)?;
+        let result = rt.block_on(get_album(&service, "nonexistent", None));
+        assert!(
+            result.is_err(),
+            "{}",
+            format!("expected not-found error: {result:?}")
+        );
+        Some(())
     }
 
     #[test]
-    fn get_album_not_found() -> Result<(), QobuzApiError> {
-        let body = r#"{"status":"error","code":404,"message":"Album not found"}"#;
-        let server = MockServer::start(404, body)?;
-        let service = make_service(&server.base_url())?;
-        let rt = Runtime::new()?;
-        let result = rt.block_on(get_album(&service, "nonexistent", None));
-        require(
-            result.is_err(),
-            format!("expected not-found error: {result:?}"),
-        )?;
-        Ok(())
+    fn extension_for_format_maps_types() {
+        assert!(
+            Album::extension_for_format(5) == "mp3",
+            "{}",
+            format!(
+                "MP3 should map to mp3: {:?} != {:?}",
+                Album::extension_for_format(5),
+                "mp3"
+            )
+        );
+        assert!(
+            Album::extension_for_format(6) == "flac",
+            "{}",
+            format!(
+                "FLAC should map to flac: {:?} != {:?}",
+                Album::extension_for_format(6),
+                "flac"
+            )
+        );
+        assert!(
+            Album::extension_for_format(27) == "flac",
+            "{}",
+            format!(
+                "hi-res should map to flac: {:?} != {:?}",
+                Album::extension_for_format(27),
+                "flac"
+            )
+        );
+    }
+
+    #[test]
+    fn search_albums_deserializes_results() {
+        assert!(
+            exercise_search_albums_deserializes_results().is_some(),
+            "search_albums_deserializes_results must verify"
+        );
+    }
+
+    #[test]
+    fn search_albums_empty_results() {
+        assert!(
+            exercise_search_albums_empty_results().is_some(),
+            "search_albums_empty_results must verify"
+        );
+    }
+
+    #[test]
+    fn search_albums_error_response() {
+        assert!(
+            exercise_search_albums_error_response().is_some(),
+            "search_albums_error_response must verify"
+        );
+    }
+
+    #[test]
+    fn get_album_by_id() {
+        assert!(
+            exercise_get_album_by_id().is_some(),
+            "get_album_by_id must verify"
+        );
+    }
+
+    #[test]
+    fn get_album_with_extra_param() {
+        assert!(
+            exercise_get_album_with_extra_param().is_some(),
+            "get_album_with_extra_param must verify"
+        );
+    }
+
+    #[test]
+    fn get_album_not_found() {
+        assert!(
+            exercise_get_album_not_found().is_some(),
+            "get_album_not_found must verify"
+        );
     }
 }

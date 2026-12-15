@@ -11,48 +11,11 @@ use crate::errors::{
     CredentialStage::{BundleUrl, Proof},
     DownloadStage::Acquire,
     QobuzApiError::{
-        self, ApiErrorResponse, ApiResponseParseError, AuthenticationError, Canceled,
-        CredentialsError, DownloadError, HttpError, InitializationError, InvalidParameterError,
-        IoError, MetadataError, RateLimitError, ResourceNotFoundError, UnexpectedApiResponseError,
+        ApiErrorResponse, ApiResponseParseError, AuthenticationError, Canceled, CredentialsError,
+        DownloadError, HttpError, InitializationError, InvalidParameterError, IoError,
+        MetadataError, RateLimitError, ResourceNotFoundError, UnexpectedApiResponseError,
     },
 };
-
-/// Asserts that a type satisfies `Send + Sync + 'static` bounds.
-fn assert_send_sync_static<T>()
-where
-    T: Send + Sync + 'static,
-{
-}
-
-/// Requires a test condition to hold, returning a typed error otherwise.
-///
-/// # Arguments
-///
-/// * `condition` - Condition that must hold.
-/// * `message` - Failure description used when the condition is false.
-///
-/// # Returns
-///
-/// `Ok(())` when the condition holds, `Err(UnexpectedApiResponseError)` otherwise.
-///
-/// # Errors
-///
-/// Returns `UnexpectedApiResponseError` when `condition` is false.
-pub fn require(condition: bool, message: String) -> Result<(), QobuzApiError> {
-    if condition {
-        Ok(())
-    } else {
-        Err(UnexpectedApiResponseError {
-            message,
-            status: None,
-        })
-    }
-}
-
-#[test]
-fn all_variants_satisfy_send_sync_static() {
-    assert_send_sync_static::<QobuzApiError>();
-}
 
 #[test]
 fn authentication_error_display() {

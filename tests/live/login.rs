@@ -82,110 +82,204 @@ fn create_service() -> Result<QobuzApiService, QobuzApiError> {
 
 #[cfg(test)]
 mod tests {
-    use qobuz_api::errors::{
-        CredentialStage::EnvFile,
-        QobuzApiError::{
-            self, ApiErrorResponse, AuthenticationError, CredentialsError,
-            UnexpectedApiResponseError,
-        },
-    };
+    use qobuz_api::errors::QobuzApiError::{ApiErrorResponse, AuthenticationError};
 
-    use crate::{
-        login::{create_service, require_user_credentials, validate_credentials},
-        require,
-    };
+    use crate::login::{create_service, require_user_credentials, validate_credentials};
 
-    #[test]
-    fn live_email_password_login_succeeds() -> Result<(), QobuzApiError> {
-        let creds = require_user_credentials()?;
-        let (Some(email), Some(password)) = (&creds.email, &creds.password) else {
-            return Err(CredentialsError {
-                message: format!(
-                    "This test requires QOBUZ_EMAIL (or QOBUZ_USERNAME) and QOBUZ_PASSWORD in \
-                     .env. Alternatively, this test is not applicable to token-only auth setups: \
-                     {:?} {:?}",
-                    creds.email, creds.password
-                ),
-                stage: EnvFile,
-            });
+    fn verify_env_authentication() -> Option<()> {
+        let res_1 = validate_credentials();
+        assert!(
+            res_1.is_ok(),
+            "validate_credentials must succeed: {res_1:?}"
+        );
+        let res_2 = create_service();
+        assert!(
+            res_2.is_ok(),
+            "verify_env_authentication create_service must succeed: {res_2:?}"
+        );
+        let Ok(mut service) = res_2 else {
+            return None;
         };
-        let mut service = create_service()?;
-        service.login(email, password)?;
-        let token = service.require_auth_token()?;
-        require(!token.is_empty(), "Auth token should not be empty".into())?;
-        Ok(())
+        let res_3 = service.authenticate_with_env();
+        assert!(
+            res_3.is_ok(),
+            "authenticate_with_env must succeed: {res_3:?}"
+        );
+        let res_4 = service.require_auth_token();
+        assert!(res_4.is_ok(), "require_auth_token must succeed: {res_4:?}");
+        let Ok(token) = res_4 else {
+            return None;
+        };
+        assert!(!token.is_empty(), "Auth token should not be empty");
+        Some(())
     }
 
-    #[test]
-    fn live_email_password_wrong_credentials_fail() -> Result<(), QobuzApiError> {
-        validate_credentials()?;
-        let mut service = create_service()?;
+    fn exercise_live_email_password_login_succeeds() -> Option<()> {
+        let res_1 = require_user_credentials();
+        assert!(
+            res_1.is_ok(),
+            "require_user_credentials must succeed: {res_1:?}"
+        );
+        let Ok(creds) = res_1 else {
+            return None;
+        };
+        assert!(
+            creds.email.is_some() && creds.password.is_some(),
+            "This test requires QOBUZ_EMAIL (or QOBUZ_USERNAME) and QOBUZ_PASSWORD in .env. \
+             Alternatively, this test is not applicable to token-only auth setups: {:?} {:?}",
+            creds.email,
+            creds.password
+        );
+        let (Some(email), Some(password)) = (&creds.email, &creds.password) else {
+            return None;
+        };
+        let res_3 = create_service();
+        assert!(
+            res_3.is_ok(),
+            "live_email_password_login_succeeds create_service must succeed: {res_3:?}"
+        );
+        let Ok(mut service) = res_3 else {
+            return None;
+        };
+        let res_4 = service.login(email, password);
+        assert!(res_4.is_ok(), "login must succeed: {res_4:?}");
+        let res_5 = service.require_auth_token();
+        assert!(res_5.is_ok(), "require_auth_token must succeed: {res_5:?}");
+        let Ok(token) = res_5 else {
+            return None;
+        };
+        assert!(!token.is_empty(), "Auth token should not be empty");
+        Some(())
+    }
+
+    fn exercise_live_email_password_wrong_credentials_fail() -> Option<()> {
+        let res_1 = validate_credentials();
+        assert!(
+            res_1.is_ok(),
+            "validate_credentials must succeed: {res_1:?}"
+        );
+        let res_2 = create_service();
+        assert!(
+            res_2.is_ok(),
+            "live_email_password_wrong_credentials_fail create_service must succeed: {res_2:?}"
+        );
+        let Ok(mut service) = res_2 else {
+            return None;
+        };
         let result = service.login("nonexistent@example.com", "wrongpassword123");
-        require(
+        assert!(
             result.is_err(),
-            format!("Login with wrong credentials should fail: {result:?}"),
-        )?;
-        let error = result.err().ok_or_else(|| UnexpectedApiResponseError {
-            message: "live_email_password_wrong_credentials_fail expected error missing".into(),
-            status: None,
-        })?;
-        require(
+            "{}",
+            format!("Login with wrong credentials should fail: {result:?}")
+        );
+        let res_2 = result.err();
+        assert!(
+            res_2.is_some(),
+            "live_email_password_wrong_credentials_fail expected error missing"
+        );
+        let error = res_2?;
+        assert!(
             matches!(error, ApiErrorResponse { .. } | AuthenticationError { .. }),
+            "{}",
             format!(
                 "Wrong credentials should return ApiErrorResponse or AuthenticationError, got: \
                  {error:?}"
-            ),
-        )?;
-        Ok(())
+            )
+        );
+        Some(())
     }
 
-    #[test]
-    fn live_token_login_succeeds() -> Result<(), QobuzApiError> {
-        let creds = require_user_credentials()?;
-        let (Some(user_id), Some(auth_token)) = (&creds.user_id, &creds.user_auth_token) else {
-            return Err(CredentialsError {
-                message: format!(
-                    "This test requires QOBUZ_USER_ID and QOBUZ_USER_AUTH_TOKEN in .env. \
-                     Alternatively, this test is not applicable to email/password-only auth \
-                     setups: {:?} {:?}",
-                    creds.user_id, creds.user_auth_token
-                ),
-                stage: EnvFile,
-            });
+    fn exercise_live_token_login_succeeds() -> Option<()> {
+        let res_1 = require_user_credentials();
+        assert!(
+            res_1.is_ok(),
+            "require_user_credentials must succeed: {res_1:?}"
+        );
+        let Ok(creds) = res_1 else {
+            return None;
         };
-        let mut service = create_service()?;
-        service.login_with_token(user_id, auth_token)?;
-        let stored_token = service.require_auth_token()?;
-        require(
-            !stored_token.is_empty(),
-            "Auth token should not be empty".into(),
-        )?;
-        Ok(())
+        assert!(
+            creds.user_id.is_some() && creds.user_auth_token.is_some(),
+            "This test requires QOBUZ_USER_ID and QOBUZ_USER_AUTH_TOKEN in .env. Alternatively, \
+             this test is not applicable to email/password-only auth setups: {:?} {:?}",
+            creds.user_id,
+            creds.user_auth_token
+        );
+        let (Some(user_id), Some(auth_token)) = (&creds.user_id, &creds.user_auth_token) else {
+            return None;
+        };
+        let res_3 = create_service();
+        assert!(
+            res_3.is_ok(),
+            "live_token_login_succeeds create_service must succeed: {res_3:?}"
+        );
+        let Ok(mut service) = res_3 else {
+            return None;
+        };
+        let res_4 = service.login_with_token(user_id, auth_token);
+        assert!(res_4.is_ok(), "login_with_token must succeed: {res_4:?}");
+        let token = match service.require_auth_token() {
+            Ok(token) => token,
+            Err(err) => {
+                let message = err.to_string();
+                assert!(
+                    message.is_empty(),
+                    "require_auth_token must succeed: {message}"
+                );
+                return None;
+            }
+        };
+        assert!(!token.is_empty(), "Auth token should not be empty");
+        Some(())
+    }
+
+    fn exercise_live_env_auth_succeeds() -> Option<()> {
+        verify_env_authentication()?;
+        Some(())
+    }
+
+    fn exercise_live_service_new_reads_env_and_authenticates() -> Option<()> {
+        verify_env_authentication()?;
+        Some(())
     }
 
     #[test]
-    fn live_env_auth_succeeds() -> Result<(), QobuzApiError> {
-        validate_credentials()?;
-        let mut service = create_service()?;
-        service.authenticate_with_env()?;
-        let token = service.require_auth_token()?;
-        require(
-            !token.is_empty(),
-            "env auth token should not be empty".into(),
-        )?;
-        Ok(())
+    fn live_email_password_login_succeeds() {
+        assert!(
+            exercise_live_email_password_login_succeeds().is_some(),
+            "live_email_password_login_succeeds must verify"
+        );
     }
 
     #[test]
-    fn live_service_new_reads_env_and_authenticates() -> Result<(), QobuzApiError> {
-        validate_credentials()?;
-        let mut service = create_service()?;
-        service.authenticate_with_env()?;
-        let auth_token = service.require_auth_token()?;
-        require(
-            !auth_token.is_empty(),
-            "service env auth token should not be empty".into(),
-        )?;
-        Ok(())
+    fn live_email_password_wrong_credentials_fail() {
+        assert!(
+            exercise_live_email_password_wrong_credentials_fail().is_some(),
+            "live_email_password_wrong_credentials_fail must verify"
+        );
+    }
+
+    #[test]
+    fn live_token_login_succeeds() {
+        assert!(
+            exercise_live_token_login_succeeds().is_some(),
+            "live_token_login_succeeds must verify"
+        );
+    }
+
+    #[test]
+    fn live_env_auth_succeeds() {
+        assert!(
+            exercise_live_env_auth_succeeds().is_some(),
+            "live_env_auth_succeeds must verify"
+        );
+    }
+
+    #[test]
+    fn live_service_new_reads_env_and_authenticates() {
+        assert!(
+            exercise_live_service_new_reads_env_and_authenticates().is_some(),
+            "live_service_new_reads_env_and_authenticates must verify"
+        );
     }
 }

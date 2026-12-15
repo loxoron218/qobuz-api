@@ -3,7 +3,7 @@
 use std::{
     fs::create_dir_all,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::AtomicBool},
+    sync::atomic::AtomicBool,
 };
 
 use crate::{
@@ -48,9 +48,9 @@ pub async fn download_playlist(
     format_id: i32,
     output_dir: &Path,
     config: Option<&MetadataConfig>,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Vec<PathBuf>, QobuzApiError> {
-    let playlist = fetch_with_cancel(cancel.as_deref(), || {
+    let playlist = fetch_with_cancel(cancel, || {
         get_playlist(service, playlist_id, Some("tracks"))
     })
     .await?;
@@ -72,21 +72,13 @@ pub async fn download_playlist(
     let mut all_paths = Vec::new();
 
     for track_item in &tracks {
-        check_cancel(cancel.as_deref())?;
+        check_cancel(cancel)?;
 
         let Some(track_id) = track_item.id else {
             continue;
         };
 
-        let path = download_track(
-            service,
-            track_id,
-            format_id,
-            &dir,
-            config,
-            cancel.as_deref(),
-        )
-        .await?;
+        let path = download_track(service, track_id, format_id, &dir, config, cancel).await?;
 
         all_paths.push(path);
     }
