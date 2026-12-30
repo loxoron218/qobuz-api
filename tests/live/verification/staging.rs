@@ -61,7 +61,7 @@ pub fn download_test_track(
         if let Ok(data) = download_cover_art(url) {
             meta.cover_art_data = Some(data);
         } else {
-            println!("Failed to download cover art: {url}");
+            println!("Cover art unavailable: {url}");
         }
     }
     let metadata_config = MetadataConfig::default();
