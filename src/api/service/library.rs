@@ -1,67 +1,98 @@
 //! Service delegates for user library (favorites) operations.
 
-use tokio::runtime::Runtime;
-
-use crate::api::{
-    content::records::UserFavorites,
-    favorites::{
-        add_user_favorites, delete_user_favorites, get_user_favorite_ids, get_user_favorites,
+use crate::{
+    api::{
+        block_on,
+        content::records::UserFavorites,
+        favorites::{
+            add_user_favorites, delete_user_favorites, get_user_favorite_ids, get_user_favorites,
+        },
+        service_state::QobuzApiService,
     },
-    service_state::QobuzApiService,
+    errors::QobuzApiError,
 };
 
 impl QobuzApiService {
-    delegate!(
-        /// Adds items to the user's favorites.
-        ///
-        /// # Arguments
-        ///
-        /// * `item_ids` - IDs of items to favorite
-        /// * `item_type` - Type of items (`"album"`, `"artist"`, or `"track"`)
-        ///
-        /// # Returns
-        ///
-        /// `Ok(())` on success.
-        pub fn add_user_favorites(item_ids: &[i32], item_type: &str) -> () = add_user_favorites
-    );
+    /// Adds items to the user's favorites.
+    ///
+    /// # Arguments
+    ///
+    /// * `item_ids` - IDs of items to favorite
+    /// * `item_type` - Type of items (`"album"`, `"artist"`, or `"track"`)
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if not authenticated or the API request fails.
+    pub fn add_user_favorites(
+        &self,
+        item_ids: &[i32],
+        item_type: &str,
+    ) -> Result<(), QobuzApiError> {
+        block_on(add_user_favorites(self, item_ids, item_type))
+    }
 
-    delegate!(
-        /// Removes items from the user's favorites.
-        ///
-        /// # Arguments
-        ///
-        /// * `item_ids` - IDs of items to remove
-        /// * `item_type` - Type of items (`"album"`, `"artist"`, or `"track"`)
-        ///
-        /// # Returns
-        ///
-        /// `Ok(())` on success.
-        pub fn delete_user_favorites(item_ids: &[i32], item_type: &str) -> () = delete_user_favorites
-    );
+    /// Removes items from the user's favorites.
+    ///
+    /// # Arguments
+    ///
+    /// * `item_ids` - IDs of items to remove
+    /// * `item_type` - Type of items (`"album"`, `"artist"`, or `"track"`)
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if not authenticated or the API request fails.
+    pub fn delete_user_favorites(
+        &self,
+        item_ids: &[i32],
+        item_type: &str,
+    ) -> Result<(), QobuzApiError> {
+        block_on(delete_user_favorites(self, item_ids, item_type))
+    }
 
-    delegate!(
-        /// Retrieves the user's favorites list.
-        ///
-        /// # Arguments
-        ///
-        /// * `item_type` - Type of items to retrieve
-        /// * `limit` - Maximum number of results
-        /// * `offset` - Pagination offset
-        ///
-        /// # Returns
-        ///
-        /// The user's favorited items grouped by type.
-        pub fn get_user_favorites(item_type: &str, limit: Option<i32>, offset: Option<i32>) -> UserFavorites = get_user_favorites
-    );
+    /// Retrieves the user's favorites list.
+    ///
+    /// # Arguments
+    ///
+    /// * `item_type` - Type of items to retrieve
+    /// * `limit` - Maximum number of results
+    /// * `offset` - Pagination offset
+    ///
+    /// # Returns
+    ///
+    /// The user's favorited items grouped by type.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if not authenticated or the API request fails.
+    pub fn get_user_favorites(
+        &self,
+        item_type: &str,
+        limit: Option<i32>,
+        offset: Option<i32>,
+    ) -> Result<UserFavorites, QobuzApiError> {
+        block_on(get_user_favorites(self, item_type, limit, offset))
+    }
 
-    delegate!(
-        /// Retrieves only the favorite IDs grouped by type.
-        ///
-        /// # Returns
-        ///
-        /// The user's favorite IDs grouped by type.
-        pub fn get_user_favorite_ids() -> UserFavorites = get_user_favorite_ids
-    );
+    /// Retrieves only the favorite IDs grouped by type.
+    ///
+    /// # Returns
+    ///
+    /// The user's favorite IDs grouped by type.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if not authenticated or the API request fails.
+    pub fn get_user_favorite_ids(&self) -> Result<UserFavorites, QobuzApiError> {
+        block_on(get_user_favorite_ids(self))
+    }
 }
 
 #[cfg(test)]

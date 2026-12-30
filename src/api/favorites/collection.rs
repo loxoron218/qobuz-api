@@ -15,38 +15,41 @@ use crate::{
     errors::QobuzApiError::{self, UnexpectedApiResponseError},
 };
 
-macro_rules! assert_favorites_success {
-    ($fn:expr, $ids:expr, $item_type:expr) => {{
-        let server_result = MockServer::start(200, r#"{"status":"success"}"#);
-        assert!(
-            server_result.is_ok(),
-            "MockServer::start must succeed: {server_result:?}"
-        );
-        let Ok(server) = server_result else {
-            return None;
-        };
-        let service_result = make_service(&server.base_url());
-        assert!(
-            service_result.is_ok(),
-            "make_service must succeed: {service_result:?}"
-        );
-        let Ok(service) = service_result else {
-            return None;
-        };
-        let rt_result = Runtime::new();
-        assert!(
-            rt_result.is_ok(),
-            "Runtime::new must succeed: {rt_result:?}"
-        );
-        let Ok(rt) = rt_result else {
-            return None;
-        };
-        let call_result = rt.block_on($fn(&service, $ids, $item_type));
-        assert!(
-            call_result.is_ok(),
-            "favorites call must succeed: {call_result:?}"
-        );
-    }};
+fn assert_favorites_success(
+    operation: &impl AsyncFn(&QobuzApiService, &[i32], &str) -> Result<(), QobuzApiError>,
+    ids: &[i32],
+    item_type: &str,
+) -> Option<()> {
+    let server_result = MockServer::start(200, r#"{"status":"success"}"#);
+    assert!(
+        server_result.is_ok(),
+        "MockServer::start must succeed: {server_result:?}"
+    );
+    let Ok(server) = server_result else {
+        return None;
+    };
+    let service_result = make_service(&server.base_url());
+    assert!(
+        service_result.is_ok(),
+        "make_service must succeed: {service_result:?}"
+    );
+    let Ok(service) = service_result else {
+        return None;
+    };
+    let rt_result = Runtime::new();
+    assert!(
+        rt_result.is_ok(),
+        "Runtime::new must succeed: {rt_result:?}"
+    );
+    let Ok(rt) = rt_result else {
+        return None;
+    };
+    let call_result = rt.block_on(operation(&service, ids, item_type));
+    assert!(
+        call_result.is_ok(),
+        "favorites call must succeed: {call_result:?}"
+    );
+    Some(())
 }
 
 fn not_authenticated_setup() -> Result<(QobuzApiService, Runtime), QobuzApiError> {
@@ -69,7 +72,7 @@ fn setup_not_authenticated() -> Option<(QobuzApiService, Runtime)> {
 }
 
 fn exercise_add_user_favorites_success() -> Option<()> {
-    assert_favorites_success!(add_user_favorites, &[123, 456], "track");
+    assert_favorites_success(&add_user_favorites, &[123, 456], "track")?;
     Some(())
 }
 
@@ -96,7 +99,7 @@ fn exercise_add_user_favorites_not_authenticated() -> Option<()> {
 }
 
 fn exercise_delete_user_favorites_success() -> Option<()> {
-    assert_favorites_success!(delete_user_favorites, &[123], "album");
+    assert_favorites_success(&delete_user_favorites, &[123], "album")?;
     Some(())
 }
 

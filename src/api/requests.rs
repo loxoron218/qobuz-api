@@ -19,25 +19,6 @@ use crate::{
     signing::sign_request,
 };
 
-/// Generates a signed request function with the standard parameter list.
-macro_rules! signed_request {
-    (
-        $(#[$meta:meta])*
-        $vis:vis fn $name:ident($client:ident, $base_url:ident, $endpoint:ident, $params:ident, $auth:ident) -> $ret:ty $body:block
-    ) => {
-        $(#[$meta])*
-        $vis async fn $name<T>(
-            $client: &dyn HttpClient,
-            $base_url: &str,
-            $endpoint: &str,
-            $params: &mut Vec<(String, String)>,
-            $auth: &RequestAuth<'_>,
-        ) -> $ret
-        where T: DeserializeOwned
-        $body
-    };
-}
-
 /// Maximum number of retry attempts on rate limiting.
 const MAX_RETRIES: u32 = 3;
 
@@ -111,33 +92,40 @@ where
     parse_response::<T>(response, endpoint).await
 }
 
-signed_request!(
-    /// Sends a signed GET request and parses the JSON response.
-    ///
-    /// # Arguments
-    ///
-    /// * `client` - HTTP client implementation
-    /// * `base_url` - API base URL
-    /// * `endpoint` - API endpoint path (e.g., `"/album/search"`)
-    /// * `params` - Key-value parameter pairs (will be sorted for signing)
-    /// * `auth` - Application credentials and user authentication token
-    ///
-    /// # Returns
-    ///
-    /// Parsed JSON response of type `T`.
-    ///
-    /// # Errors
-    ///
-    /// Returns a `QobuzApiError` on HTTP failures, rate limiting, or JSON parse errors.
-    pub fn signed_get(client, base_url, endpoint, params, auth) -> Result<T, QobuzApiError> {
-        append_signature(params, "GET", endpoint, auth);
+/// Sends a signed GET request and parses the JSON response.
+///
+/// # Arguments
+///
+/// * `client` - HTTP client implementation
+/// * `base_url` - API base URL
+/// * `endpoint` - API endpoint path (e.g., `"/album/search"`)
+/// * `params` - Key-value parameter pairs (will be sorted for signing)
+/// * `auth` - Application credentials and user authentication token
+///
+/// # Returns
+///
+/// Parsed JSON response of type `T`.
+///
+/// # Errors
+///
+/// Returns a `QobuzApiError` on HTTP failures, rate limiting, or JSON parse errors.
+pub async fn signed_get<T>(
+    client: &dyn HttpClient,
+    base_url: &str,
+    endpoint: &str,
+    params: &mut Vec<(String, String)>,
+    auth: &RequestAuth<'_>,
+) -> Result<T, QobuzApiError>
+where
+    T: DeserializeOwned,
+{
+    append_signature(params, "GET", endpoint, auth);
 
-        let url = build_url_with_params(base_url, endpoint, params);
-        let response = retry_with_backoff(client, &url, auth.user_auth_token).await?;
+    let url = build_url_with_params(base_url, endpoint, params);
+    let response = retry_with_backoff(client, &url, auth.user_auth_token).await?;
 
-        parse_response::<T>(response, endpoint).await
-    }
-);
+    parse_response::<T>(response, endpoint).await
+}
 
 /// Sends a POST request with form parameters and parses the JSON response.
 ///
@@ -176,34 +164,41 @@ where
     execute_post::<T>(client, base_url, endpoint, params).await
 }
 
-signed_request!(
-    /// Sends a signed POST request with form parameters and parses the JSON response.
-    ///
-    /// # Arguments
-    ///
-    /// * `client` - HTTP client implementation
-    /// * `base_url` - API base URL
-    /// * `endpoint` - API endpoint path
-    /// * `params` - Key-value form parameters (will be sorted for signing)
-    /// * `auth` - Application credentials and user authentication token
-    ///
-    /// # Returns
-    ///
-    /// Parsed JSON response of type `T`.
-    ///
-    /// # Errors
-    ///
-    /// Returns a `QobuzApiError` on HTTP failures, rate limiting, or JSON parse errors.
-    pub fn signed_post(client, base_url, endpoint, params, auth) -> Result<T, QobuzApiError> {
-        params.push((
-            "user_auth_token".to_string(),
-            auth.user_auth_token.to_string(),
-        ));
-        append_signature(params, "POST", endpoint, auth);
+/// Sends a signed POST request with form parameters and parses the JSON response.
+///
+/// # Arguments
+///
+/// * `client` - HTTP client implementation
+/// * `base_url` - API base URL
+/// * `endpoint` - API endpoint path (e.g., `"/album/search"`)
+/// * `form_params` - Key-value form parameters (will be sorted for signing)
+/// * `auth` - Application credentials and user authentication token
+///
+/// # Returns
+///
+/// Parsed JSON response of type `T`.
+///
+/// # Errors
+///
+/// Returns a `QobuzApiError` on HTTP failures or JSON parse errors.
+pub async fn signed_post<T>(
+    client: &dyn HttpClient,
+    base_url: &str,
+    endpoint: &str,
+    form_params: &mut Vec<(String, String)>,
+    auth: &RequestAuth<'_>,
+) -> Result<T, QobuzApiError>
+where
+    T: DeserializeOwned,
+{
+    form_params.push((
+        "user_auth_token".to_string(),
+        auth.user_auth_token.to_string(),
+    ));
+    append_signature(form_params, "POST", endpoint, auth);
 
-        execute_post::<T>(client, base_url, endpoint, params).await
-    }
-);
+    execute_post::<T>(client, base_url, endpoint, form_params).await
+}
 
 /// Sends a GET request to an authenticated endpoint for binary download.
 ///

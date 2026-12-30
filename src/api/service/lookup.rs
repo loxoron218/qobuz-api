@@ -1,88 +1,119 @@
 //! Service delegates for detail lookup operations.
 
-use tokio::runtime::Runtime;
-
-use crate::api::{
-    content::{
-        albums::get_album,
-        artists::{get_artist, get_release_list},
-        playlists::get_playlist,
-        records::{Album, Artist, ItemSearchResult, Playlist, Track},
-        tracks::get_track,
+use crate::{
+    api::{
+        block_on,
+        content::{
+            albums::get_album,
+            artists::{get_artist, get_release_list},
+            playlists::get_playlist,
+            records::{Album, Artist, ItemSearchResult, Playlist, Track},
+            tracks::get_track,
+        },
+        service_state::QobuzApiService,
     },
-    service_state::QobuzApiService,
+    errors::QobuzApiError,
 };
 
 impl QobuzApiService {
-    delegate!(
-        /// Retrieves album details by ID.
-        ///
-        /// # Arguments
-        ///
-        /// * `album_id` - Album identifier
-        /// * `extra` - Optional extra fields to include (e.g., `"track_ids"`)
-        ///
-        /// # Returns
-        ///
-        /// The album details.
-        pub fn get_album(album_id: &str, extra: Option<&str>) -> Album = get_album
-    );
+    /// Retrieves album details by ID.
+    ///
+    /// # Arguments
+    ///
+    /// * `album_id` - Album identifier
+    /// * `extra` - Optional extra fields to include (e.g., `"track_ids"`)
+    ///
+    /// # Returns
+    ///
+    /// The album details.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if the API request fails.
+    pub fn get_album(&self, album_id: &str, extra: Option<&str>) -> Result<Album, QobuzApiError> {
+        block_on(get_album(self, album_id, extra))
+    }
 
-    delegate!(
-        /// Retrieves artist details by ID.
-        ///
-        /// # Arguments
-        ///
-        /// * `artist_id` - Artist identifier
-        /// * `extra` - Optional extra fields to include
-        ///
-        /// # Returns
-        ///
-        /// The artist details.
-        pub fn get_artist(artist_id: i32, extra: Option<&str>) -> Artist = get_artist
-    );
+    /// Retrieves artist details by ID.
+    ///
+    /// # Arguments
+    ///
+    /// * `artist_id` - Artist identifier
+    /// * `extra` - Optional extra fields to include
+    ///
+    /// # Returns
+    ///
+    /// The artist details.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if the API request fails.
+    pub fn get_artist(&self, artist_id: i32, extra: Option<&str>) -> Result<Artist, QobuzApiError> {
+        block_on(get_artist(self, artist_id, extra))
+    }
 
-    delegate!(
-        /// Retrieves track details by ID.
-        ///
-        /// # Arguments
-        ///
-        /// * `track_id` - Track identifier
-        ///
-        /// # Returns
-        ///
-        /// The track details.
-        pub fn get_track(track_id: i32) -> Track = get_track
-    );
+    /// Retrieves track details by ID.
+    ///
+    /// # Arguments
+    ///
+    /// * `track_id` - Track identifier
+    ///
+    /// # Returns
+    ///
+    /// The track details.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if the API request fails.
+    pub fn get_track(&self, track_id: i32) -> Result<Track, QobuzApiError> {
+        block_on(get_track(self, track_id))
+    }
 
-    delegate!(
-        /// Retrieves playlist details by ID.
-        ///
-        /// # Arguments
-        ///
-        /// * `playlist_id` - Playlist identifier
-        /// * `extra` - Optional extra fields to include
-        ///
-        /// # Returns
-        ///
-        /// The playlist details.
-        pub fn get_playlist(playlist_id: &str, extra: Option<&str>) -> Playlist = get_playlist
-    );
+    /// Retrieves playlist details by ID.
+    ///
+    /// # Arguments
+    ///
+    /// * `playlist_id` - Playlist identifier
+    /// * `extra` - Optional extra fields to include
+    ///
+    /// # Returns
+    ///
+    /// The playlist details.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if the API request fails.
+    pub fn get_playlist(
+        &self,
+        playlist_id: &str,
+        extra: Option<&str>,
+    ) -> Result<Playlist, QobuzApiError> {
+        block_on(get_playlist(self, playlist_id, extra))
+    }
 
-    delegate!(
-        /// Retrieves an artist's release list (discography).
-        ///
-        /// # Arguments
-        ///
-        /// * `artist_id` - Artist identifier
-        /// * `limit` - Maximum number of releases to return
-        /// * `offset` - Pagination offset
-        ///
-        /// # Returns
-        ///
-        /// A paginated `ItemSearchResult` containing the artist's albums.
-        pub fn get_release_list(artist_id: i32, limit: Option<i32>, offset: Option<i32>) -> ItemSearchResult<Box<Album>> = get_release_list
-    );
+    /// Retrieves an artist's release list (discography).
+    ///
+    /// # Arguments
+    ///
+    /// * `artist_id` - Artist identifier
+    /// * `limit` - Maximum number of releases to return
+    /// * `offset` - Pagination offset
+    ///
+    /// # Returns
+    ///
+    /// A paginated `ItemSearchResult` containing the artist's albums.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if the API request fails.
+    pub fn get_release_list(
+        &self,
+        artist_id: i32,
+        limit: Option<i32>,
+        offset: Option<i32>,
+    ) -> Result<ItemSearchResult<Box<Album>>, QobuzApiError> {
+        block_on(get_release_list(self, artist_id, limit, offset))
+    }
 }
 
 #[cfg(test)]

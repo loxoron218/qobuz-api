@@ -27,14 +27,6 @@ use qobuz_api::{
     },
 };
 
-/// Test support imports macro for integration tests.
-#[macro_export]
-macro_rules! test_support_imports {
-    () => {
-        use qobuz_api::api::content::records::{Album, Artist, Playlist, Track};
-    };
-}
-
 /// Parsed `.env` file contents, cached for the lifetime of the process.
 static ENV_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
 

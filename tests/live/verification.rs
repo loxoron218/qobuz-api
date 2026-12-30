@@ -12,18 +12,6 @@ use std::{
 
 use qobuz_api::sanitize::sanitize_filename;
 
-/// Constructs a [`TestTrack`] from artist, title, track ID, and C# base name.
-macro_rules! track {
-    ($artist:expr, $title:expr, $id:expr, $csharp:expr) => {
-        TestTrack {
-            artist: $artist,
-            title: $title,
-            track_id: $id,
-            csharp_base: $csharp,
-        }
-    };
-}
-
 /// Metadata fields related to file name and directory paths (always differ, ignored).
 pub const DIRECTORY_FILENAME_IGNORED: &[&str] = &["File Name", "Directory"];
 
@@ -63,116 +51,116 @@ pub const VERSION_IGNORED: &[&str] = &["ExifTool Version Number"];
 
 /// Canonical set of tracks used for metadata comparison testing.
 static TEST_TRACKS: [TestTrack; 20] = [
-    track!("Adele", "Hello", 28_014_963, "Adele - Hello"),
-    track!(
+    track("Adele", "Hello", 28_014_963, "Adele - Hello"),
+    track(
         "Daft Punk",
         "Around the World",
         1_065_482,
-        "Daft Punk - Around the World"
+        "Daft Punk - Around the World",
     ),
-    track!(
+    track(
         "Glenn Gould",
         "Aria _ Sarabande",
         26_890_072,
-        "Glenn Gould - Aria _ Sarabande (Remastered)"
+        "Glenn Gould - Aria _ Sarabande (Remastered)",
     ),
-    track!(
+    track(
         "Herbie Hancock",
         "Chameleon",
         37_905,
-        "Herbie Hancock - Chameleon (Album Version)"
+        "Herbie Hancock - Chameleon (Album Version)",
     ),
-    track!(
+    track(
         "Kendrick Lamar",
         "BLOOD.",
         40_128_300,
-        "Kendrick Lamar - BLOOD"
+        "Kendrick Lamar - BLOOD",
     ),
-    track!(
+    track(
         "Madonna",
         "Like a Virgin",
         6_004_880,
-        "Madonna - Like a Virgin"
+        "Madonna - Like a Virgin",
     ),
-    track!(
+    track(
         "Miles Davis",
         "So What",
         13_176_083,
-        "Miles Davis - So What"
+        "Miles Davis - So What",
     ),
-    track!(
+    track(
         "Nirvana",
         "Smells Like Teen Spirit",
         14_158_543,
-        "Nirvana - Smells Like Teen Spirit (Album Version)"
+        "Nirvana - Smells Like Teen Spirit (Album Version)",
     ),
-    track!(
+    track(
         "Staatskapelle Dresden",
         "Symphony No. 40 in G Minor, K. 550: I. Molto Allegro",
         162_673_929,
-        "Staatskapelle Dresden - Symphony No. 40 in G Minor, K. 550_ I. Molto Allegro (Remastered)"
+        "Staatskapelle Dresden - Symphony No. 40 in G Minor, K. 550_ I. Molto Allegro (Remastered)",
     ),
-    track!(
+    track(
         "The Beatles",
         "Hey Jude",
         235_803_319,
-        "The Beatles - Hey Jude (Remastered 2015)"
+        "The Beatles - Hey Jude (Remastered 2015)",
     ),
-    track!(
+    track(
         "Johnny Cash",
         "Hurt",
         33_839_468,
-        "Johnny Cash - Hurt (Album Version)"
+        "Johnny Cash - Hurt (Album Version)",
     ),
-    track!(
+    track(
         "Stevie Wonder",
         "Superstition",
         16_012_386,
-        "Stevie Wonder - Superstition (Album Version)"
+        "Stevie Wonder - Superstition (Album Version)",
     ),
-    track!(
+    track(
         "Bob Marley & The Wailers",
         "Three Little Birds",
         52_323_780,
-        "Bob Marley & The Wailers - Three Little Birds"
+        "Bob Marley & The Wailers - Three Little Birds",
     ),
-    track!(
+    track(
         "B.B. King",
         "The Thrill Is Gone",
         52_371_130,
-        "B.B. King - The Thrill Is Gone"
+        "B.B. King - The Thrill Is Gone",
     ),
-    track!(
+    track(
         "Metallica",
         "Enter Sandman",
         123_452_387,
-        "Metallica - Enter Sandman (Remastered 2021)"
+        "Metallica - Enter Sandman (Remastered 2021)",
     ),
-    track!(
+    track(
         "Bob Dylan",
         "Like a Rolling Stone",
         15_215_741,
-        "Bob Dylan - Like a Rolling Stone"
+        "Bob Dylan - Like a Rolling Stone",
     ),
-    track!(
+    track(
         "Donna Summer",
         "I Feel Love",
         52_482_680,
-        "Donna Summer - I Feel Love"
+        "Donna Summer - I Feel Love",
     ),
-    track!(
+    track(
         "Sex Pistols",
         "Anarchy In The UK",
         262_708_929,
-        "Sex Pistols - Anarchy In The UK"
+        "Sex Pistols - Anarchy In The UK",
     ),
-    track!(
+    track(
         "Buena Vista Social Club",
         "Chan Chan",
         387_387_265,
-        "Buena Vista Social Club - Chan Chan (Remastered 2021)"
+        "Buena Vista Social Club - Chan Chan (Remastered 2021)",
     ),
-    track!("Hans Zimmer", "Time", 2_206_801, "Hans Zimmer - Time"),
+    track("Hans Zimmer", "Time", 2_206_801, "Hans Zimmer - Time"),
 ];
 
 /// A single key-value entry parsed from `exiftool -G1` output.
@@ -234,6 +222,21 @@ pub struct TestTrack {
     pub csharp_base: &'static str,
 }
 
+/// Constructs a [`TestTrack`] from artist, title, track ID, and C# base name.
+const fn track(
+    artist: &'static str,
+    title: &'static str,
+    track_id: i32,
+    csharp_base: &'static str,
+) -> TestTrack {
+    TestTrack {
+        artist,
+        title,
+        track_id,
+        csharp_base,
+    }
+}
+
 /// Returns the canonical set of tracks used for metadata comparison testing.
 ///
 /// # Returns
@@ -248,20 +251,20 @@ pub fn test_tracks() -> &'static [TestTrack] {
 ///
 /// # Arguments
 ///
-/// * `track` - The test track descriptor
+/// * `test_track` - The test track descriptor
 /// * `format_label` - Format label (e.g., "FLAC", "MP3")
 ///
 /// # Returns
 ///
 /// A formatted header string with full paths.
 #[must_use]
-pub fn build_file_header(track: &TestTrack, format_label: &str) -> String {
+pub fn build_file_header(test_track: &TestTrack, format_label: &str) -> String {
     let format_lower = format_label.to_lowercase();
-    let rust_base = track_filename_base(track, format_label);
+    let rust_base = track_filename_base(test_track, format_label);
     format!(
         "@/qobuz-api/metadata_tests/metadata/C#-songs/{format_lower}/{}.txt vs \
          @/qobuz-api/metadata_tests/metadata/{format_lower}/{rust_base}.txt",
-        track.csharp_base,
+        test_track.csharp_base,
     )
 }
 

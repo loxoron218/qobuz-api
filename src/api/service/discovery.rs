@@ -1,98 +1,144 @@
 //! Service delegates for content search operations.
 
-use tokio::runtime::Runtime;
-
-use crate::api::{
-    content::{
-        albums::search_albums,
-        artists::search_artists,
-        catalog::search_catalog,
-        playlists::search_playlists,
-        records::{Album, Artist, ItemSearchResult, Playlist, SearchResult, Track},
-        tracks::search_tracks,
+use crate::{
+    api::{
+        block_on,
+        content::{
+            albums::search_albums,
+            artists::search_artists,
+            catalog::search_catalog,
+            playlists::search_playlists,
+            records::{Album, Artist, ItemSearchResult, Playlist, SearchResult, Track},
+            tracks::search_tracks,
+        },
+        service_state::QobuzApiService,
     },
-    service_state::QobuzApiService,
+    errors::QobuzApiError,
 };
 
 impl QobuzApiService {
-    delegate!(
-        /// Searches all content types (albums, artists, tracks, playlists).
-        ///
-        /// Returns grouped results for each content type.
-        ///
-        /// # Arguments
-        ///
-        /// * `query` - Search query string
-        /// * `limit` - Maximum number of results per content type
-        /// * `offset` - Pagination offset
-        ///
-        /// # Returns
-        ///
-        /// A `SearchResult` with grouped results for each content type.
-        pub fn search_catalog(query: &str, limit: Option<i32>, offset: Option<i32>) -> SearchResult = search_catalog
-    );
+    /// Searches all content types (albums, artists, tracks, playlists).
+    ///
+    /// Returns grouped results for each content type.
+    ///
+    /// # Arguments
+    ///
+    /// * `query` - Search query string
+    /// * `limit` - Maximum number of results per content type
+    /// * `offset` - Pagination offset
+    ///
+    /// # Returns
+    ///
+    /// A `SearchResult` with grouped results for each content type.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if the API request fails.
+    pub fn search_catalog(
+        &self,
+        query: &str,
+        limit: Option<i32>,
+        offset: Option<i32>,
+    ) -> Result<SearchResult, QobuzApiError> {
+        block_on(search_catalog(self, query, limit, offset))
+    }
 
-    delegate!(
-        /// Searches for albums matching the query.
-        ///
-        /// # Arguments
-        ///
-        /// * `query` - Search query string
-        /// * `limit` - Maximum number of results to return
-        /// * `offset` - Pagination offset
-        ///
-        /// # Returns
-        ///
-        /// A paginated `ItemSearchResult` containing matching albums.
-        pub fn search_albums(query: &str, limit: Option<i32>, offset: Option<i32>) -> ItemSearchResult<Box<Album>> = search_albums
-    );
+    /// Searches for albums matching the query.
+    ///
+    /// # Arguments
+    ///
+    /// * `query` - Search query string
+    /// * `limit` - Maximum number of results to return
+    /// * `offset` - Pagination offset
+    ///
+    /// # Returns
+    ///
+    /// A paginated `ItemSearchResult` containing matching albums.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if the API request fails.
+    pub fn search_albums(
+        &self,
+        query: &str,
+        limit: Option<i32>,
+        offset: Option<i32>,
+    ) -> Result<ItemSearchResult<Box<Album>>, QobuzApiError> {
+        block_on(search_albums(self, query, limit, offset))
+    }
 
-    delegate!(
-        /// Searches for artists matching the query.
-        ///
-        /// # Arguments
-        ///
-        /// * `query` - Search query string
-        /// * `limit` - Maximum number of results to return
-        /// * `offset` - Pagination offset
-        ///
-        /// # Returns
-        ///
-        /// A paginated `ItemSearchResult` containing matching artists.
-        pub fn search_artists(query: &str, limit: Option<i32>, offset: Option<i32>) -> ItemSearchResult<Box<Artist>> = search_artists
-    );
+    /// Searches for artists matching the query.
+    ///
+    /// # Arguments
+    ///
+    /// * `query` - Search query string
+    /// * `limit` - Maximum number of results to return
+    /// * `offset` - Pagination offset
+    ///
+    /// # Returns
+    ///
+    /// A paginated `ItemSearchResult` containing matching artists.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if the API request fails.
+    pub fn search_artists(
+        &self,
+        query: &str,
+        limit: Option<i32>,
+        offset: Option<i32>,
+    ) -> Result<ItemSearchResult<Box<Artist>>, QobuzApiError> {
+        block_on(search_artists(self, query, limit, offset))
+    }
 
-    delegate!(
-        /// Searches for tracks matching the query.
-        ///
-        /// # Arguments
-        ///
-        /// * `query` - Search query string
-        /// * `limit` - Maximum number of results to return
-        /// * `offset` - Pagination offset
-        ///
-        /// # Returns
-        ///
-        /// A paginated `ItemSearchResult` containing matching tracks.
-        pub fn search_tracks(query: &str, limit: Option<i32>, offset: Option<i32>) -> ItemSearchResult<Box<Track>> = search_tracks
-    );
+    /// Searches for tracks matching the query.
+    ///
+    /// # Arguments
+    ///
+    /// * `query` - Search query string
+    /// * `limit` - Maximum number of results to return
+    /// * `offset` - Pagination offset
+    ///
+    /// # Returns
+    ///
+    /// A paginated `ItemSearchResult` containing matching tracks.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if the API request fails.
+    pub fn search_tracks(
+        &self,
+        query: &str,
+        limit: Option<i32>,
+        offset: Option<i32>,
+    ) -> Result<ItemSearchResult<Box<Track>>, QobuzApiError> {
+        block_on(search_tracks(self, query, limit, offset))
+    }
 
-    delegate!(
-        /// Searches for playlists matching the query.
-        ///
-        /// # Arguments
-        ///
-        /// * `query` - Search query string
-        /// * `limit` - Maximum number of results to return
-        /// * `offset` - Pagination offset
-        ///
-        /// # Returns
-        ///
-        /// A paginated `ItemSearchResult` containing matching playlists.
-        pub fn search_playlists(query: &str, limit: Option<i32>, offset: Option<i32>) -> ItemSearchResult<Box<Playlist>> = search_playlists
-    );
+    /// Searches for playlists matching the query.
+    ///
+    /// # Arguments
+    ///
+    /// * `query` - Search query string
+    /// * `limit` - Maximum number of results to return
+    /// * `offset` - Pagination offset
+    ///
+    /// # Returns
+    ///
+    /// A paginated `ItemSearchResult` containing matching playlists.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `QobuzApiError` if the API request fails.
+    pub fn search_playlists(
+        &self,
+        query: &str,
+        limit: Option<i32>,
+        offset: Option<i32>,
+    ) -> Result<ItemSearchResult<Box<Playlist>>, QobuzApiError> {
+        block_on(search_playlists(self, query, limit, offset))
+    }
 }
-
 #[cfg(test)]
 mod tests {
     use crate::{
